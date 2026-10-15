@@ -13,9 +13,10 @@ import org.jspecify.annotations.NonNull;
  * <p>Wire format: {@code ServerboundCustomPayloadPacket} with id
  * {@code diawars:image} and a single {@code STRING_UTF8} JSON document per
  * chunk: {@code {"file": "...", "part": 0, "total": N, "data": "<base64>"}}.
- * The client resizes the image to 128x128 before sending (see
- * {@link ImageUploader}); the server reassembles the parts and answers in
- * chat. Chunk payloads stay far below packet limits so every payload is small.
+ * The client uploads the cropped square at full resolution (see
+ * {@link ImageUploader}); the server reassembles the parts, stores the image
+ * and derives the 128x128 map thumbnail itself. Chunk payloads stay far below
+ * packet limits so every payload is small.
  */
 public record ImagePayload(String json) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<ImagePayload> TYPE =
