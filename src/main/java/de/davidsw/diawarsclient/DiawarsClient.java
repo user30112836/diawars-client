@@ -23,15 +23,22 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImagePayload.TYPE, ImagePayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageRequestPayload.TYPE, ImageRequestPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ImageOfferPayload.TYPE, ImageOfferPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ImageAcceptPayload.TYPE, ImageAcceptPayload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(ImageOpenPayload.TYPE, (payload, context) -> pendingOpenUploadScreen = true);
 		ClientPlayNetworking.registerGlobalReceiver(ImageDataPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> ImageDownloader.handleDataJson(context.client(), payload.json())));
+		ClientPlayNetworking.registerGlobalReceiver(ImageAcceptPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> ImageUploader.handleAccept(payload.json())));
 
 		ImageDownloader.init(json -> ClientPlayNetworking.canSend(ImageRequestPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendRequest(json));
+		ImageUploader.initOfferSender(json -> ClientPlayNetworking.canSend(ImageOfferPayload.TYPE)
+				&& Minecraft.getInstance().getConnection() != null
+				&& sendOffer(json));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			String json = ClientInfoCollector.collectAsJson();
@@ -47,6 +54,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingOpenUploadScreen = false;
 				client.setScreenAndShow(new ImageUploadScreen());
 			}
+			ImageUploader.tickOffer();
 			ImageDownloader.tick(client);
 			drainUploadQueue(client);
 		});
@@ -55,6 +63,15 @@ public class DiawarsClient implements ClientModInitializer {
 	private static boolean sendRequest(String json) {
 		try {
 			ClientPlayNetworking.send(new ImageRequestPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendOffer(String json) {
+		try {
+			ClientPlayNetworking.send(new ImageOfferPayload(json));
 			return true;
 		} catch (Exception e) {
 			return false;
