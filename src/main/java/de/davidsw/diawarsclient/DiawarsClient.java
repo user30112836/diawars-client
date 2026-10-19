@@ -18,6 +18,12 @@ public class DiawarsClient implements ClientModInitializer {
 	 */
 	private static volatile boolean pendingOpenUploadScreen;
 
+	/**
+	 * JSON of the latest {@code diawars:text_input} dialog request; parsed and
+	 * opened on the next client tick, see {@link TextInputScreen}.
+	 */
+	private static volatile String pendingTextInputJson;
+
 	@Override
 	public void onInitializeClient() {
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
@@ -27,7 +33,9 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageAcceptPayload.TYPE, ImageAcceptPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(TextInputPayload.TYPE, TextInputPayload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(ImageOpenPayload.TYPE, (payload, context) -> pendingOpenUploadScreen = true);
+		ClientPlayNetworking.registerGlobalReceiver(TextInputPayload.TYPE, (payload, context) -> pendingTextInputJson = payload.json());
 		ClientPlayNetworking.registerGlobalReceiver(ImageDataPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> ImageDownloader.handleDataJson(context.client(), payload.json())));
 		ClientPlayNetworking.registerGlobalReceiver(ImageAcceptPayload.TYPE,
@@ -53,6 +61,14 @@ public class DiawarsClient implements ClientModInitializer {
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;
 				client.setScreenAndShow(new ImageUploadScreen());
+			}
+			String pendingTextInput = pendingTextInputJson;
+			if (pendingTextInput != null) {
+				pendingTextInputJson = null;
+				TextInputScreen textInputScreen = TextInputScreen.parseOrNull(pendingTextInput);
+				if (textInputScreen != null) {
+					client.setScreenAndShow(textInputScreen);
+				}
 			}
 			ImageUploader.tickOffer();
 			ImageDownloader.tick(client);
