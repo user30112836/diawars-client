@@ -44,6 +44,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(ImagePayload.TYPE, ImagePayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageRequestPayload.TYPE, ImageRequestPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageOfferPayload.TYPE, ImageOfferPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ImageCheckPayload.TYPE, ImageCheckPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ReportSubmitPayload.TYPE, ReportSubmitPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
@@ -51,10 +52,13 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(TextInputPayload.TYPE, TextInputPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ScreenshotPayload.TYPE, ScreenshotPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ReportDialogPayload.TYPE, ReportDialogPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ImageCheckOkPayload.TYPE, ImageCheckOkPayload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(ImageOpenPayload.TYPE, (payload, context) -> pendingOpenUploadScreen = true);
 		ClientPlayNetworking.registerGlobalReceiver(TextInputPayload.TYPE, (payload, context) -> pendingTextInputJson = payload.json());
 		ClientPlayNetworking.registerGlobalReceiver(ScreenshotPayload.TYPE, (payload, context) -> pendingScreenshotJson = payload.json());
 		ClientPlayNetworking.registerGlobalReceiver(ReportDialogPayload.TYPE, (payload, context) -> pendingReportDialogJson = payload.json());
+		ClientPlayNetworking.registerGlobalReceiver(ImageCheckOkPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> ImageUploader.handleCheckOk(payload.json())));
 		ClientPlayNetworking.registerGlobalReceiver(ImageDataPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> ImageDownloader.handleDataJson(context.client(), payload.json())));
 		ClientPlayNetworking.registerGlobalReceiver(ImageAcceptPayload.TYPE,
@@ -66,6 +70,9 @@ public class DiawarsClient implements ClientModInitializer {
 		ImageUploader.initOfferSender(json -> ClientPlayNetworking.canSend(ImageOfferPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendOffer(json));
+		ImageUploader.initCheckSender(json -> ClientPlayNetworking.canSend(ImageCheckPayload.TYPE)
+				&& Minecraft.getInstance().getConnection() != null
+				&& sendImageCheck(json));
 		// Report screenshots upload without a screen; failures go to chat.
 		ImageUploader.initErrorFeedback(message -> Minecraft.getInstance().execute(() ->
 				Minecraft.getInstance().showDebugChat(Component.literal(message))));
@@ -119,6 +126,7 @@ public class DiawarsClient implements ClientModInitializer {
 			ImageUploader.tickOffer();
 			ImageDownloader.tick(client);
 			drainUploadQueue(client);
+			ImageUploader.tickBatch();
 		});
 	}
 
@@ -143,6 +151,15 @@ public class DiawarsClient implements ClientModInitializer {
 	private static boolean sendReportSubmit(String json) {
 		try {
 			ClientPlayNetworking.send(new ReportSubmitPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendImageCheck(String json) {
+		try {
+			ClientPlayNetworking.send(new ImageCheckPayload(json));
 			return true;
 		} catch (Exception e) {
 			return false;
