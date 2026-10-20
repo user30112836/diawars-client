@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 public class DiawarsClient implements ClientModInitializer {
 	public static final String MOD_ID = "diawars-client";
@@ -24,6 +25,13 @@ public class DiawarsClient implements ClientModInitializer {
 	 */
 	private static volatile String pendingTextInputJson;
 
+	/**
+	 * JSON of the latest {@code diawars:screenshot} request; handled on the
+	 * next client tick because the capture must run on the render thread, see
+	 * {@link ReportScreenshot}.
+	 */
+	private static volatile String pendingScreenshotJson;
+
 	@Override
 	public void onInitializeClient() {
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
@@ -34,8 +42,10 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageAcceptPayload.TYPE, ImageAcceptPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TextInputPayload.TYPE, TextInputPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ScreenshotPayload.TYPE, ScreenshotPayload.CODEC);
 		ClientPlayNetworking.registerGlobalReceiver(ImageOpenPayload.TYPE, (payload, context) -> pendingOpenUploadScreen = true);
 		ClientPlayNetworking.registerGlobalReceiver(TextInputPayload.TYPE, (payload, context) -> pendingTextInputJson = payload.json());
+		ClientPlayNetworking.registerGlobalReceiver(ScreenshotPayload.TYPE, (payload, context) -> pendingScreenshotJson = payload.json());
 		ClientPlayNetworking.registerGlobalReceiver(ImageDataPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> ImageDownloader.handleDataJson(context.client(), payload.json())));
 		ClientPlayNetworking.registerGlobalReceiver(ImageAcceptPayload.TYPE,
@@ -47,6 +57,9 @@ public class DiawarsClient implements ClientModInitializer {
 		ImageUploader.initOfferSender(json -> ClientPlayNetworking.canSend(ImageOfferPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendOffer(json));
+		// Report screenshots upload without a screen; failures go to chat.
+		ImageUploader.initErrorFeedback(message -> Minecraft.getInstance().execute(() ->
+				Minecraft.getInstance().showDebugChat(Component.literal(message))));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			String json = ClientInfoCollector.collectAsJson();
@@ -68,6 +81,13 @@ public class DiawarsClient implements ClientModInitializer {
 				TextInputScreen textInputScreen = TextInputScreen.parseOrNull(pendingTextInput);
 				if (textInputScreen != null) {
 					client.setScreenAndShow(textInputScreen);
+				}
+			}
+			String pendingScreenshot = pendingScreenshotJson;
+			if (pendingScreenshot != null) {
+				pendingScreenshotJson = null;
+				if (client.player != null) {
+					ReportScreenshot.handle(client, pendingScreenshot);
 				}
 			}
 			ImageUploader.tickOffer();
