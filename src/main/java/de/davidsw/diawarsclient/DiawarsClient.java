@@ -78,6 +78,9 @@ public class DiawarsClient implements ClientModInitializer {
 		// Report screenshots upload without a screen; failures go to chat.
 		ImageUploader.initErrorFeedback(message -> Minecraft.getInstance().execute(() ->
 				Minecraft.getInstance().showDebugChat(Component.literal(message))));
+		// Uploads prepare on the background thread; the offer send hops back
+		// to the client thread through this hook.
+		ImageUploader.initMainRunner(Minecraft.getInstance()::execute);
 		ReportDialogScreen.initSubmitSender(json -> ClientPlayNetworking.canSend(ReportSubmitPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendReportSubmit(json));
