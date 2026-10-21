@@ -4,9 +4,11 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 public class DiawarsClient implements ClientModInitializer {
 	public static final String MOD_ID = "diawars-client";
@@ -128,6 +130,12 @@ public class DiawarsClient implements ClientModInitializer {
 			drainUploadQueue(client);
 			ImageUploader.tickBatch();
 		});
+
+		// Small bottom-right progress overlay while an image upload runs
+		// (see ImageUploadOverlay); renders nothing once everything is sent.
+		HudElementRegistry.addLast(
+				Identifier.fromNamespaceAndPath(MOD_ID, "image_upload_overlay"),
+				(extractor, deltaTracker) -> ImageUploadOverlay.extract(extractor));
 	}
 
 	private static boolean sendRequest(String json) {
