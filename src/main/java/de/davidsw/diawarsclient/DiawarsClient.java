@@ -43,36 +43,98 @@ public class DiawarsClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(HandshakePayload.TYPE, HandshakePayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImagePayload.TYPE, ImagePayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageRequestPayload.TYPE, ImageRequestPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageOfferPayload.TYPE, ImageOfferPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageCheckPayload.TYPE, ImageCheckPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ReportSubmitPayload.TYPE, ReportSubmitPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(HandshakeAckPayload.TYPE, HandshakeAckPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageAcceptPayload.TYPE, ImageAcceptPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TextInputPayload.TYPE, TextInputPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ScreenshotPayload.TYPE, ScreenshotPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ReportDialogPayload.TYPE, ReportDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageCheckOkPayload.TYPE, ImageCheckOkPayload.CODEC);
-		ClientPlayNetworking.registerGlobalReceiver(ImageOpenPayload.TYPE, (payload, context) -> pendingOpenUploadScreen = true);
-		ClientPlayNetworking.registerGlobalReceiver(TextInputPayload.TYPE, (payload, context) -> pendingTextInputJson = payload.json());
-		ClientPlayNetworking.registerGlobalReceiver(ScreenshotPayload.TYPE, (payload, context) -> pendingScreenshotJson = payload.json());
-		ClientPlayNetworking.registerGlobalReceiver(ReportDialogPayload.TYPE, (payload, context) -> pendingReportDialogJson = payload.json());
+		// Handshake acks confirm the plugin; everything else stays gated and is
+		// dropped while the handshake has not confirmed the plugin (or timed out).
+		ClientPlayNetworking.registerGlobalReceiver(HandshakeAckPayload.TYPE,
+				(payload, context) -> context.client().execute(ServerHandshake::onAck));
+		ClientPlayNetworking.registerGlobalReceiver(ImageOpenPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingOpenUploadScreen = true;
+					}
+				});
+		ClientPlayNetworking.registerGlobalReceiver(TextInputPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingTextInputJson = payload.json();
+					}
+				});
+		ClientPlayNetworking.registerGlobalReceiver(ScreenshotPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingScreenshotJson = payload.json();
+					}
+				});
+		ClientPlayNetworking.registerGlobalReceiver(ReportDialogPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingReportDialogJson = payload.json();
+					}
+				});
 		ClientPlayNetworking.registerGlobalReceiver(ImageCheckOkPayload.TYPE,
-				(payload, context) -> context.client().execute(() -> ImageUploader.handleCheckOk(payload.json())));
+				(payload, context) -> context.client().execute(() -> {
+					if (ServerHandshake.isActive()) {
+						ImageUploader.handleCheckOk(payload.json());
+					}
+				}));
 		ClientPlayNetworking.registerGlobalReceiver(ImageDataPayload.TYPE,
-				(payload, context) -> context.client().execute(() -> ImageDownloader.handleDataJson(context.client(), payload.json())));
+				(payload, context) -> context.client().execute(() -> {
+					if (ServerHandshake.isActive()) {
+						ImageDownloader.handleDataJson(context.client(), payload.json());
+					}
+				}));
 		ClientPlayNetworking.registerGlobalReceiver(ImageAcceptPayload.TYPE,
-				(payload, context) -> context.client().execute(() -> ImageUploader.handleAccept(payload.json())));
+				(payload, context) -> context.client().execute(() -> {
+					if (ServerHandshake.isActive()) {
+						ImageUploader.handleAccept(payload.json());
+					}
+				}));
 
-		ImageDownloader.init(json -> ClientPlayNetworking.canSend(ImageRequestPayload.TYPE)
+		// The handshake decides whether this server has the Diawars plugin —
+		// every send path below checks ServerHandshake.isActive() first.
+		ServerHandshake.init(
+				() -> {
+					if (Minecraft.getInstance().getConnection() == null) {
+						return false;
+					}
+					try {
+						ClientPlayNetworking.send(new HandshakePayload());
+						return true;
+					} catch (Exception e) {
+						return false;
+					}
+				},
+				() -> {
+					// First confirmed probe per connection: announce the client.
+					Minecraft minecraft = Minecraft.getInstance();
+					if (minecraft.getConnection() != null && minecraft.player != null) {
+						ClientPlayNetworking.send(new ClientInfoPayload(ClientInfoCollector.collectAsJson()));
+					}
+				});
+		ImageDownloader.init(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(ImageRequestPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendRequest(json));
-		ImageUploader.initOfferSender(json -> ClientPlayNetworking.canSend(ImageOfferPayload.TYPE)
+		ImageUploader.initOfferSender(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(ImageOfferPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendOffer(json));
-		ImageUploader.initCheckSender(json -> ClientPlayNetworking.canSend(ImageCheckPayload.TYPE)
+		ImageUploader.initCheckSender(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(ImageCheckPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendImageCheck(json));
 		// Report screenshots upload without a screen; failures go to chat.
@@ -81,20 +143,24 @@ public class DiawarsClient implements ClientModInitializer {
 		// Uploads prepare on the background thread; the offer send hops back
 		// to the client thread through this hook.
 		ImageUploader.initMainRunner(Minecraft.getInstance()::execute);
-		ReportDialogScreen.initSubmitSender(json -> ClientPlayNetworking.canSend(ReportSubmitPayload.TYPE)
+		ReportDialogScreen.initSubmitSender(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(ReportSubmitPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendReportSubmit(json));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-			String json = ClientInfoCollector.collectAsJson();
-			sender.sendPacket(new ClientInfoPayload(json));
+			ServerHandshake.onJoined();
+			// Probe for the Diawars plugin; client_info follows after the ack.
+			sender.sendPacket(new HandshakePayload());
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			ServerHandshake.onDisconnected();
 			ImageUploader.clearQueue();
 			ImageDownloader.clearSession(client);
 		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			ServerHandshake.tick(client);
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;
 				client.setScreenAndShow(new ImageUploadScreen());
@@ -178,7 +244,9 @@ public class DiawarsClient implements ClientModInitializer {
 	}
 
 	private static void drainUploadQueue(Minecraft client) {
-		if (client.getConnection() == null || !ImageUploader.hasQueued()) {
+		if (!ServerHandshake.isActive()
+				|| client.getConnection() == null
+				|| !ImageUploader.hasQueued()) {
 			return;
 		}
 		int sent = 0;
