@@ -167,9 +167,13 @@ public class DiawarsClient implements ClientModInitializer {
 				&& sendWhitelistRequest(json));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+			// Only the state; the probe itself is sent by ServerHandshake.tick()
+			// on the first world sighting, after Fabric has queued the client's
+			// channel registration packet (JOIN fires before it, and a probe
+			// answered before the registration is dropped: the plugin only
+			// sends the ack to channels it has seen). client_info follows
+			// after the ack.
 			ServerHandshake.onJoined();
-			// Probe for the Diawars plugin; client_info follows after the ack.
-			sender.sendPacket(new HandshakePayload());
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			ServerHandshake.onDisconnected();
