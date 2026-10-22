@@ -34,6 +34,12 @@ public class DiawarsClient implements ClientModInitializer {
 	private static volatile String pendingReportDialogJson;
 
 	/**
+	 * JSON of the latest {@code diawars:whitelist_dialog} dialog request;
+	 * parsed and opened on the next client tick, see {@link WhitelistScreen}.
+	 */
+	private static volatile String pendingWhitelistDialogJson;
+
+	/**
 	 * JSON of the latest {@code diawars:screenshot} request; handled on the
 	 * next client tick because the capture must run on the render thread, see
 	 * {@link ReportScreenshot}.
@@ -49,6 +55,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(ImageOfferPayload.TYPE, ImageOfferPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageCheckPayload.TYPE, ImageCheckPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ReportSubmitPayload.TYPE, ReportSubmitPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(WhitelistRequestPayload.TYPE, WhitelistRequestPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(HandshakeAckPayload.TYPE, HandshakeAckPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
@@ -56,6 +63,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(TextInputPayload.TYPE, TextInputPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ScreenshotPayload.TYPE, ScreenshotPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ReportDialogPayload.TYPE, ReportDialogPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(WhitelistDialogPayload.TYPE, WhitelistDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageCheckOkPayload.TYPE, ImageCheckOkPayload.CODEC);
 		// Handshake acks confirm the plugin; everything else stays gated and is
 		// dropped while the handshake has not confirmed the plugin (or timed out).
@@ -83,6 +91,12 @@ public class DiawarsClient implements ClientModInitializer {
 				(payload, context) -> {
 					if (ServerHandshake.isActive()) {
 						pendingReportDialogJson = payload.json();
+					}
+				});
+		ClientPlayNetworking.registerGlobalReceiver(WhitelistDialogPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingWhitelistDialogJson = payload.json();
 					}
 				});
 		ClientPlayNetworking.registerGlobalReceiver(ImageCheckOkPayload.TYPE,
@@ -147,6 +161,10 @@ public class DiawarsClient implements ClientModInitializer {
 				&& ClientPlayNetworking.canSend(ReportSubmitPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendReportSubmit(json));
+		WhitelistScreen.initRequestSender(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(WhitelistRequestPayload.TYPE)
+				&& Minecraft.getInstance().getConnection() != null
+				&& sendWhitelistRequest(json));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			ServerHandshake.onJoined();
@@ -179,6 +197,14 @@ public class DiawarsClient implements ClientModInitializer {
 				ReportDialogScreen reportDialogScreen = ReportDialogScreen.parseOrNull(pendingReportDialog);
 				if (reportDialogScreen != null) {
 					client.setScreenAndShow(reportDialogScreen);
+				}
+			}
+			String pendingWhitelistDialog = pendingWhitelistDialogJson;
+			if (pendingWhitelistDialog != null) {
+				pendingWhitelistDialogJson = null;
+				WhitelistScreen whitelistScreen = WhitelistScreen.parseOrNull(pendingWhitelistDialog);
+				if (whitelistScreen != null) {
+					client.setScreenAndShow(whitelistScreen);
 				}
 			}
 			String pendingScreenshot = pendingScreenshotJson;
@@ -228,6 +254,15 @@ public class DiawarsClient implements ClientModInitializer {
 	private static boolean sendReportSubmit(String json) {
 		try {
 			ClientPlayNetworking.send(new ReportSubmitPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendWhitelistRequest(String json) {
+		try {
+			ClientPlayNetworking.send(new WhitelistRequestPayload(json));
 			return true;
 		} catch (Exception e) {
 			return false;
