@@ -13,8 +13,10 @@ import org.jspecify.annotations.NonNull;
  *
  * <p>Wire format: {@code ClientboundCustomPayloadPacket} with id
  * {@code diawars:whitelist_dialog} and a single {@code STRING_UTF8} JSON
- * document: {@code {"mods": ["AppleSkin", ...], "requestMax": 40}}.
- * {@code mods} lists the allowed mods by display name (server-sorted);
+ * document: {@code {"mods": ["AppleSkin", ...], "installed": ["Sodium", ...],
+ * "requestMax": 40}}. {@code mods} lists the allowed mods by display name
+ * (server-sorted); {@code installed} lists the display names the player
+ * already has loaded (drawn yellow, see {@link WhitelistScreen});
  * {@code requestMax} bounds the optional request field server-side. Submit
  * flows back through {@code diawars:whitelist_request}, see
  * {@link WhitelistRequestPayload}.</p>
