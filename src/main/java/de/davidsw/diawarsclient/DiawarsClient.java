@@ -185,14 +185,14 @@ public class DiawarsClient implements ClientModInitializer {
 			ServerHandshake.tick(client);
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;
-				client.setScreenAndShow(new ImageUploadScreen());
+				client.gui.setScreen(new ImageUploadScreen());
 			}
 			String pendingTextInput = pendingTextInputJson;
 			if (pendingTextInput != null) {
 				pendingTextInputJson = null;
 				TextInputScreen textInputScreen = TextInputScreen.parseOrNull(pendingTextInput);
 				if (textInputScreen != null) {
-					client.setScreenAndShow(textInputScreen);
+					client.gui.setScreen(textInputScreen);
 				}
 			}
 			String pendingReportDialog = pendingReportDialogJson;
@@ -200,7 +200,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingReportDialogJson = null;
 				ReportDialogScreen reportDialogScreen = ReportDialogScreen.parseOrNull(pendingReportDialog);
 				if (reportDialogScreen != null) {
-					client.setScreenAndShow(reportDialogScreen);
+					client.gui.setScreen(reportDialogScreen);
 				}
 			}
 			String pendingWhitelistDialog = pendingWhitelistDialogJson;
@@ -208,7 +208,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingWhitelistDialogJson = null;
 				WhitelistScreen whitelistScreen = WhitelistScreen.parseOrNull(pendingWhitelistDialog);
 				if (whitelistScreen != null) {
-					client.setScreenAndShow(whitelistScreen);
+					client.gui.setScreen(whitelistScreen);
 				}
 			}
 			String pendingScreenshot = pendingScreenshotJson;
