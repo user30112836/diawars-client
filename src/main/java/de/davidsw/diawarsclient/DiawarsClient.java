@@ -40,6 +40,12 @@ public class DiawarsClient implements ClientModInitializer {
 	private static volatile String pendingWhitelistDialogJson;
 
 	/**
+	 * JSON of the latest {@code diawars:playtime_dialog} dialog request;
+	 * parsed and opened on the next client tick, see {@link PlaytimeScreen}.
+	 */
+	private static volatile String pendingPlaytimeDialogJson;
+
+	/**
 	 * JSON of the latest {@code diawars:screenshot} request; handled on the
 	 * next client tick because the capture must run on the render thread, see
 	 * {@link ReportScreenshot}.
@@ -64,6 +70,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(ScreenshotPayload.TYPE, ScreenshotPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ReportDialogPayload.TYPE, ReportDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(WhitelistDialogPayload.TYPE, WhitelistDialogPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(PlaytimeDialogPayload.TYPE, PlaytimeDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageCheckOkPayload.TYPE, ImageCheckOkPayload.CODEC);
 		// Handshake acks confirm the plugin; everything else stays gated and is
 		// dropped while the handshake has not confirmed the plugin (or timed out).
@@ -97,6 +104,12 @@ public class DiawarsClient implements ClientModInitializer {
 				(payload, context) -> {
 					if (ServerHandshake.isActive()) {
 						pendingWhitelistDialogJson = payload.json();
+					}
+				});
+		ClientPlayNetworking.registerGlobalReceiver(PlaytimeDialogPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingPlaytimeDialogJson = payload.json();
 					}
 				});
 		ClientPlayNetworking.registerGlobalReceiver(ImageCheckOkPayload.TYPE,
@@ -209,6 +222,14 @@ public class DiawarsClient implements ClientModInitializer {
 				WhitelistScreen whitelistScreen = WhitelistScreen.parseOrNull(pendingWhitelistDialog);
 				if (whitelistScreen != null) {
 					client.gui.setScreen(whitelistScreen);
+				}
+			}
+			String pendingPlaytimeDialog = pendingPlaytimeDialogJson;
+			if (pendingPlaytimeDialog != null) {
+				pendingPlaytimeDialogJson = null;
+				PlaytimeScreen playtimeScreen = PlaytimeScreen.parseOrNull(pendingPlaytimeDialog);
+				if (playtimeScreen != null) {
+					client.gui.setScreen(playtimeScreen);
 				}
 			}
 			String pendingScreenshot = pendingScreenshotJson;
