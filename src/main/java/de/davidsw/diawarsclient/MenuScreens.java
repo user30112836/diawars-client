@@ -22,6 +22,12 @@ public final class MenuScreens {
             }
         } catch (Exception ignored) {
         }
+        if ("close".equals(screen)) {
+            if (client.gui.screen() instanceof MenuBaseScreen) {
+                client.gui.setScreen(null);
+            }
+            return;
+        }
         Screen current = client.gui.screen();
         Screen parent = null;
         if (!"main".equals(screen) && current instanceof MenuBaseScreen base) {
