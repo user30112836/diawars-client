@@ -29,19 +29,19 @@ public class PlaytimeScreen extends Screen {
 
     private enum View { OVERVIEW, WORLDS, SESSIONS, SESSION_DETAIL }
 
-    private final String playerName;
-    private final long totalMs;
+    private String playerName;
+    private long totalMs;
     private final Map<String, Long> categories = new LinkedHashMap<>();
     private final Map<String, Long> modes = new LinkedHashMap<>();
     private final List<WorldTotal> worlds = new ArrayList<>();
     private final List<SessionEntry> sessions = new ArrayList<>();
-    private final Long currentMs;
-    private final long longestMs;
-    private final String currentWorld;
-    private final String currentCategory;
-    private final String currentMode;
-    private final Long lastStartedAt;
-    private final Long lastDurationMs;
+    private Long currentMs;
+    private long longestMs;
+    private String currentWorld;
+    private String currentCategory;
+    private String currentMode;
+    private Long lastStartedAt;
+    private Long lastDurationMs;
 
     private View view = View.OVERVIEW;
     private SessionEntry selectedSession;
@@ -132,11 +132,48 @@ public class PlaytimeScreen extends Screen {
                            String currentWorld, String currentCategory, String currentMode,
                            Long lastStartedAt, Long lastDurationMs) {
         super(Component.literal("Spielzeit"));
+        applyData(playerName, totalMs, categories, modes, worlds, sessions, currentMs, longestMs,
+                currentWorld, currentCategory, currentMode, lastStartedAt, lastDurationMs);
+    }
+
+    public boolean update(String json) {
+        PlaytimeScreen parsed = parseOrNull(json);
+        if (parsed == null) return false;
+        long selectedStartedAt = this.selectedSession != null ? this.selectedSession.startedAt() : Long.MIN_VALUE;
+        applyData(parsed.playerName, parsed.totalMs, parsed.categories, parsed.modes, parsed.worlds, parsed.sessions,
+                parsed.currentMs, parsed.longestMs, parsed.currentWorld, parsed.currentCategory, parsed.currentMode,
+                parsed.lastStartedAt, parsed.lastDurationMs);
+        if (this.selectedSession != null) {
+            this.selectedSession = null;
+            for (SessionEntry s : this.sessions) {
+                if (s.startedAt() == selectedStartedAt) {
+                    this.selectedSession = s;
+                    break;
+                }
+            }
+            if (this.selectedSession == null && this.view == View.SESSION_DETAIL) {
+                this.view = View.SESSIONS;
+            }
+        }
+        if (this.minecraft != null) {
+            this.init();
+        }
+        return true;
+    }
+
+    private void applyData(String playerName, long totalMs, Map<String, Long> categories, Map<String, Long> modes,
+                           List<WorldTotal> worlds, List<SessionEntry> sessions, Long currentMs, long longestMs,
+                           String currentWorld, String currentCategory, String currentMode,
+                           Long lastStartedAt, Long lastDurationMs) {
         this.playerName = playerName;
         this.totalMs = totalMs;
+        this.categories.clear();
         this.categories.putAll(categories);
+        this.modes.clear();
         this.modes.putAll(modes);
+        this.worlds.clear();
         this.worlds.addAll(worlds);
+        this.sessions.clear();
         this.sessions.addAll(sessions);
         this.currentMs = currentMs;
         this.longestMs = longestMs;
