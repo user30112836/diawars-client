@@ -48,6 +48,11 @@ public class ReportDialogScreen extends Screen {
 
     private EditBox playerBox;
     private EditBox reasonBox;
+    private Screen parent;
+
+    public void setParent(Screen parent) {
+        this.parent = parent;
+    }
     private Checkbox screenshotBox;
     private Checkbox handImageBox;
     private Button sendButton;
@@ -184,6 +189,15 @@ public class ReportDialogScreen extends Screen {
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public void onClose() {
+        if (this.parent != null && this.minecraft != null) {
+            this.minecraft.gui.setScreen(this.parent);
+        } else {
+            super.onClose();
+        }
     }
 
     @Override

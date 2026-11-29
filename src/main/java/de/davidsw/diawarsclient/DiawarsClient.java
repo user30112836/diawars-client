@@ -231,13 +231,16 @@ public class DiawarsClient implements ClientModInitializer {
 			ServerHandshake.tick(client);
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;
-				client.gui.setScreen(new ImageUploadScreen());
+				ImageUploadScreen uploadScreen = new ImageUploadScreen();
+				if (client.gui.screen() instanceof MenuBaseScreen menu) uploadScreen.setParent(menu);
+				client.gui.setScreen(uploadScreen);
 			}
 			String pendingTextInput = pendingTextInputJson;
 			if (pendingTextInput != null) {
 				pendingTextInputJson = null;
 				TextInputScreen textInputScreen = TextInputScreen.parseOrNull(pendingTextInput);
 				if (textInputScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) textInputScreen.setParent(menu);
 					client.gui.setScreen(textInputScreen);
 				}
 			}
@@ -246,6 +249,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingReportDialogJson = null;
 				ReportDialogScreen reportDialogScreen = ReportDialogScreen.parseOrNull(pendingReportDialog);
 				if (reportDialogScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) reportDialogScreen.setParent(menu);
 					client.gui.setScreen(reportDialogScreen);
 				}
 			}
@@ -254,6 +258,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingWhitelistDialogJson = null;
 				WhitelistScreen whitelistScreen = WhitelistScreen.parseOrNull(pendingWhitelistDialog);
 				if (whitelistScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) whitelistScreen.setParent(menu);
 					client.gui.setScreen(whitelistScreen);
 				}
 			}
@@ -262,6 +267,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingPlaytimeDialogJson = null;
 				PlaytimeScreen playtimeScreen = PlaytimeScreen.parseOrNull(pendingPlaytimeDialog);
 				if (playtimeScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) playtimeScreen.setParent(menu);
 					client.gui.setScreen(playtimeScreen);
 				}
 			}

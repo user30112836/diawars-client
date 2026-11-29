@@ -35,6 +35,11 @@ public class TextInputScreen extends Screen {
 
     private EditBox input;
     private Button sendButton;
+    private Screen parent;
+
+    public void setParent(Screen parent) {
+        this.parent = parent;
+    }
 
     /**
      * Parses the {@code diawars:text_input} JSON document and builds the
@@ -153,6 +158,15 @@ public class TextInputScreen extends Screen {
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public void onClose() {
+        if (this.parent != null && this.minecraft != null) {
+            this.minecraft.gui.setScreen(this.parent);
+        } else {
+            super.onClose();
+        }
     }
 
     @Override

@@ -63,6 +63,11 @@ public class WhitelistScreen extends Screen {
     private EditBox requestBox;
     private Button requestButton;
     private boolean hideInstalled;
+    private Screen parent;
+
+    public void setParent(Screen parent) {
+        this.parent = parent;
+    }
 
     /**
      * Parses the {@code diawars:whitelist_dialog} JSON document and builds the
@@ -224,6 +229,15 @@ public class WhitelistScreen extends Screen {
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public void onClose() {
+        if (this.parent != null && this.minecraft != null) {
+            this.minecraft.gui.setScreen(this.parent);
+        } else {
+            super.onClose();
+        }
     }
 
     @Override

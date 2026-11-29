@@ -33,6 +33,11 @@ public class PlaytimeScreen extends Screen {
     private final String currentWorld;
     private final String currentCategory;
     private final Long lastStartedAt;
+    private Screen parent;
+
+    public void setParent(Screen parent) {
+        this.parent = parent;
+    }
     private final Long lastDurationMs;
     private final List<long[]> recent; // [startedAt, durationMs]
 
@@ -98,6 +103,15 @@ public class PlaytimeScreen extends Screen {
         int buttonWidth = 120;
         this.addRenderableWidget(Button.builder(Component.literal("Schließen"), b -> this.onClose())
                 .bounds((this.width - buttonWidth) / 2, this.height - 30, buttonWidth, 20).build());
+    }
+
+    @Override
+    public void onClose() {
+        if (this.parent != null && this.minecraft != null) {
+            this.minecraft.gui.setScreen(this.parent);
+        } else {
+            super.onClose();
+        }
     }
 
     @Override
