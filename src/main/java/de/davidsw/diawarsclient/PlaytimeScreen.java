@@ -237,7 +237,7 @@ public class PlaytimeScreen extends Screen {
         int perPage = sessionsPerPage();
         int start = this.page * perPage;
         int end = Math.min(sessions.size(), start + perPage);
-        int y = 58;
+        int y = 68;
         int buttonWidth = Math.min(360, this.width - 40);
         int bx = (this.width - buttonWidth) / 2;
         for (int i = start; i < end; i++) {
@@ -257,7 +257,7 @@ public class PlaytimeScreen extends Screen {
     }
 
     private int sessionsPerPage() {
-        return Math.max(1, (this.height - 100) / 24);
+        return Math.max(1, (this.height - 110) / 24);
     }
 
     private int maxPage() {
