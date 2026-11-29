@@ -210,6 +210,10 @@ public class PlaytimeScreen extends Screen {
         this.tabButtons = tabs;
 
         int bottomY = this.height - 28;
+        boolean showPaging = this.view == View.SESSIONS || this.view == View.WORLDS
+                || (this.view == View.SESSION_DETAIL && selectedSession != null && !selectedSession.segments().isEmpty());
+        int closeW = 80;
+        int closeX;
         if (this.view == View.SESSION_DETAIL) {
             this.backButton = this.addRenderableWidget(Button.builder(Component.literal("Zurück"), b -> {
                 this.view = View.SESSIONS;
@@ -217,16 +221,21 @@ public class PlaytimeScreen extends Screen {
                 this.page = 0;
                 this.init();
             }).bounds(this.width / 2 - 130, bottomY, 80, 20).build());
+            closeX = this.width / 2 + 50;
+        } else {
+            closeX = showPaging ? this.width / 2 + 55 : this.width / 2 - closeW / 2;
         }
+        int prevX = this.view == View.SESSION_DETAIL ? this.width / 2 - 45 : this.width / 2 - 70;
+        int nextX = this.view == View.SESSION_DETAIL ? this.width / 2 + 25 : this.width / 2 + 20;
         this.prevButton = this.addRenderableWidget(Button.builder(Component.literal("<"), b -> {
             if (this.page > 0) { this.page--; this.init(); }
-        }).bounds(this.width / 2 - 45, bottomY, 20, 20).build());
+        }).bounds(prevX, bottomY, 20, 20).build());
         this.nextButton = this.addRenderableWidget(Button.builder(Component.literal(">"), b -> {
             int maxPage = maxPage();
             if (this.page < maxPage) { this.page++; this.init(); }
-        }).bounds(this.width / 2 + 25, bottomY, 20, 20).build());
+        }).bounds(nextX, bottomY, 20, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("Schließen"), b -> this.onClose())
-                .bounds(this.width / 2 + (this.view == View.SESSION_DETAIL ? 50 : -40), bottomY, 80, 20).build());
+                .bounds(closeX, bottomY, closeW, 20).build());
 
         updatePagingButtons();
         buildSessionButtons();
@@ -296,7 +305,8 @@ public class PlaytimeScreen extends Screen {
         int max = maxPage();
         boolean showPaging = prevButton.visible;
         if (showPaging) {
-            extractor.centeredText(this.font, Component.literal((page + 1) + "/" + (max + 1)), center, this.height - 22, 0xFFAAAAAA);
+            int pageMid = this.view == View.SESSION_DETAIL ? center : center - 15;
+            extractor.centeredText(this.font, Component.literal((page + 1) + "/" + (max + 1)), pageMid, this.height - 22, 0xFFAAAAAA);
         }
     }
 
