@@ -246,7 +246,7 @@ public class DiawarsClient implements ClientModInitializer {
 							ClientPlayNetworking.send(new PlaytimeRequestPayload());
 						} catch (Exception ignored) {
 						}
-						playtimeRefreshIn = 40;
+						playtimeRefreshIn = 20;
 					}
 				}
 			} else {
