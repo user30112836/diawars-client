@@ -12,17 +12,30 @@ public class MenuEventsScreen extends MenuBaseScreen {
     private JsonObject lastData;
     private int refetchIn = 40;
     private boolean showUpcoming = false;
+    private int scrollOffset = 0;
+    private int maxScroll = 0;
 
     public MenuEventsScreen(Screen parent) { super("Events", parent); }
 
     @Override protected void init() { this.clearWidgets(); MenuCache.fetch("events", ""); render(MenuCache.get("events", "")); }
     @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("events", ""); } JsonObject d = MenuCache.get("events", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
 
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (maxScroll > 0) {
+            int next = Math.max(0, Math.min(maxScroll, scrollOffset - (int)(scrollY * 12)));
+            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("events", ""); if (d != null) { this.clearWidgets(); render(d); } }
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
     private void render(JsonObject d) {
         if (d == null) { addBackButton(this.height - 34); return; }
         int w = Math.min(300, this.width - margin * 2);
         int x = (this.width - w) / 2;
-        int y = 28;
+        int top = 28; int bottom = this.height - 38;
+        int y = top - scrollOffset;
         String sessionMode = getStr(d, "sessionMode", "");
         boolean inBuild = "BUILD".equals(sessionMode);
         boolean inSession = !sessionMode.isEmpty();
@@ -80,6 +93,8 @@ public class MenuEventsScreen extends MenuBaseScreen {
                 y += 24;
             }
         }
+        maxScroll = Math.max(0, (y + scrollOffset) - bottom);
+        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
         addBackButton(this.height - 34);
     }
 

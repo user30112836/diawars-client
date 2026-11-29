@@ -17,6 +17,8 @@ public class MenuEditorScreen extends MenuBaseScreen {
     private JsonObject lastData;
     private int refetchIn = 40;
     private String selectedButton = null;
+    private int scrollOffset = 0;
+    private int maxScroll = 0;
 
     public MenuEditorScreen(String menuId, Screen parent) {
         super("Menü bearbeiten", parent);
@@ -26,12 +28,23 @@ public class MenuEditorScreen extends MenuBaseScreen {
     @Override protected void init() { this.clearWidgets(); MenuCache.fetch("editor", menuId); render(MenuCache.get("editor", menuId)); }
     @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("editor", menuId); } JsonObject d = MenuCache.get("editor", menuId); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
 
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (maxScroll > 0) {
+            int next = Math.max(0, Math.min(maxScroll, scrollOffset - (int)(scrollY * 12)));
+            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("editor", menuId); if (d != null) { this.clearWidgets(); render(d); } }
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
     private void render(JsonObject d) {
         if (d == null) { addBackButton(this.height - 34); return; }
         this.menuId = getStr(d, "menuId", menuId);
         int w = Math.min(320, this.width - margin * 2);
         int x = (this.width - w) / 2;
-        int y = 28;
+        int top = 28; int bottom = this.height - 64;
+        int y = top - scrollOffset;
 
         // Menu tabs
         JsonArray menus = arr(d, "menus");
@@ -103,6 +116,8 @@ public class MenuEditorScreen extends MenuBaseScreen {
             if (this.minecraft != null) MenuScreens.openChild(this.minecraft, this.parent, menuId, "");
         }).bounds(x + halfW + 4, bottomY, halfW, 20).build());
 
+        maxScroll = Math.max(0, (y + scrollOffset) - bottom);
+        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
         addBackButton(this.height - 34);
     }
 

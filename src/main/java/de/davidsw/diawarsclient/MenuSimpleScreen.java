@@ -20,6 +20,8 @@ public class MenuSimpleScreen extends MenuBaseScreen {
     private final List<Button> actionButtons = new ArrayList<>();
     private List<String> hoveredLore = List.of();
     private int refetchIn = 40;
+    private int scrollOffset = 0;
+    private int maxScroll = 0;
 
     public MenuSimpleScreen(String section, String filter, String title, Screen parent) {
         super(title, parent);
@@ -53,6 +55,21 @@ public class MenuSimpleScreen extends MenuBaseScreen {
         }
     }
 
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (maxScroll > 0) {
+            int next = scrollOffset - (int) (scrollY * 12);
+            next = Math.max(0, Math.min(maxScroll, next));
+            if (next != scrollOffset) {
+                scrollOffset = next;
+                JsonObject data = MenuCache.get(section, filter);
+                if (data != null) rebuild(data);
+            }
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
     private void rebuild(JsonObject data) {
         this.clearWidgets();
         this.actionButtons.clear();
@@ -80,17 +97,18 @@ public class MenuSimpleScreen extends MenuBaseScreen {
         int buttonWidth = Math.min(220, this.width - margin * 2);
         int x = (this.width - buttonWidth) / 2;
         int total = buttons.size();
-        int yStart = 40;
-        int available = this.height - 90; // leave room for lore + back
+        int top = 36;
+        int bottom = this.height - (isEditableSection() ? 62 : 38);
+        int viewH = Math.max(20, bottom - top);
         int gap = 4;
         int btnH = 20;
-        int needed = total * btnH + Math.max(0, total - 1) * gap;
-        if (needed > available && total > 0) {
-            gap = 2;
-            needed = total * btnH + Math.max(0, total - 1) * gap;
+        int contentH = total * btnH + Math.max(0, total - 1) * gap;
+        maxScroll = Math.max(0, contentH - viewH);
+        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
+        int y = top - scrollOffset;
+        if (maxScroll == 0 && contentH < viewH) {
+            y = top + (viewH - contentH) / 2;
         }
-        int y = yStart;
-        if (needed < available) y = yStart + (available - needed) / 2;
 
         for (JsonObject b : buttons) {
             String id = getStr(b, "id", "");
@@ -98,17 +116,17 @@ public class MenuSimpleScreen extends MenuBaseScreen {
             boolean enabled = !b.has("enabled") || !b.get("enabled").isJsonPrimitive() || b.get("enabled").getAsBoolean();
             boolean glow = b.has("glow") && b.get("glow").isJsonPrimitive() && b.get("glow").getAsBoolean();
             String text = (glow ? "✦ " : "") + label;
-            List<String> lore = readLore(b);
+            int drawY = y;
+            y += btnH + gap;
+            if (drawY + btnH < top || drawY > bottom) {
+                continue;
+            }
             Button btn = Button.builder(Component.literal(cut(text, buttonWidth - 10)), press -> onButton(id))
-                    .bounds(x, y, buttonWidth, btnH)
+                    .bounds(x, drawY, buttonWidth, btnH)
                     .build();
             btn.active = enabled;
             this.addRenderableWidget(btn);
             this.actionButtons.add(btn);
-            // store lore on button via tooltip-like hover: we check in render
-            btn.setMessage(Component.literal(cut(text, buttonWidth - 10)));
-            // attach lore through a simple wrapper by keeping parallel list not needed; use hover check
-            y += btnH + gap;
         }
 
         // Editor button for editable menus
