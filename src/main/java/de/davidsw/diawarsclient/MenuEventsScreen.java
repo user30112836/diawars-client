@@ -17,14 +17,14 @@ public class MenuEventsScreen extends MenuBaseScreen {
 
     public MenuEventsScreen(Screen parent) { super("Events", parent); }
 
-    @Override protected void init() { this.clearWidgets(); MenuCache.fetch("events", ""); render(MenuCache.get("events", "")); }
-    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("events", ""); } JsonObject d = MenuCache.get("events", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
+    @Override protected void init() { this.clearWidgets(); this.clearIcons(); MenuCache.fetch("events", ""); render(MenuCache.get("events", "")); }
+    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("events", ""); } JsonObject d = MenuCache.get("events", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); this.clearIcons(); render(d); } }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (maxScroll > 0) {
             int next = Math.max(0, Math.min(maxScroll, scrollOffset - (int)(scrollY * 12)));
-            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("events", ""); if (d != null) { this.clearWidgets(); render(d); } }
+            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("events", ""); if (d != null) { this.clearWidgets(); this.clearIcons(); render(d); } }
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -57,7 +57,7 @@ public class MenuEventsScreen extends MenuBaseScreen {
         JsonArray building = arr(d, "building");
         JsonArray upcoming = arr(d, "upcoming");
 
-        this.addRenderableWidget(Button.builder(Component.literal(showUpcoming ? "Zeige: Bevorstehend" : "Zeige: Aktiv/Eigen"), b -> { showUpcoming = !showUpcoming; this.clearWidgets(); render(d); }).bounds(x, y, w, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal(showUpcoming ? "Zeige: Bevorstehend" : "Zeige: Aktiv/Eigen"), b -> { showUpcoming = !showUpcoming; this.clearWidgets(); this.clearIcons(); render(d); }).bounds(x, y, w, 20).build());
         y += 24;
 
         if (showUpcoming) {

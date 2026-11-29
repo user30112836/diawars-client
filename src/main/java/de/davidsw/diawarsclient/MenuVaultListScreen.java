@@ -22,7 +22,7 @@ public class MenuVaultListScreen extends MenuBaseScreen {
 
     @Override
     protected void init() {
-        this.clearWidgets();
+        this.clearWidgets(); this.clearIcons();
         MenuCache.fetch("vault_list", String.valueOf(page));
         render(MenuCache.get("vault_list", String.valueOf(page)));
     }
@@ -31,7 +31,7 @@ public class MenuVaultListScreen extends MenuBaseScreen {
         JsonObject data = MenuCache.get("vault_list", String.valueOf(page));
         if (data != null && data != lastData) {
             lastData = data;
-            this.clearWidgets();
+            this.clearWidgets(); this.clearIcons();
             render(data);
         }
     }
@@ -63,7 +63,7 @@ public class MenuVaultListScreen extends MenuBaseScreen {
                 action.addProperty("id", id);
                 MenuCache.action(action);
             }).bounds(x, y, btnW, 20).build();
-            this.addRenderableWidget(b);
+            addIconButton(b, "chest");
             y += 24;
         }
 
@@ -86,7 +86,7 @@ public class MenuVaultListScreen extends MenuBaseScreen {
         page = Math.max(0, page + delta);
         lastData = null;
         MenuCache.fetch("vault_list", String.valueOf(page));
-        this.clearWidgets();
+        this.clearWidgets(); this.clearIcons();
         render(MenuCache.get("vault_list", String.valueOf(page)));
     }
 

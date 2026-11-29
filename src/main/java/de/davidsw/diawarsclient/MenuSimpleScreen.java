@@ -6,7 +6,11 @@ import com.google.gson.JsonObject;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,6 +22,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
     private final String filter;
     private JsonObject lastData;
     private final List<Button> actionButtons = new ArrayList<>();
+    private final List<net.minecraft.world.item.ItemStack> actionIcons = new ArrayList<>();
     private List<String> hoveredLore = List.of();
     private int refetchIn = 40;
     private int scrollOffset = 0;
@@ -31,8 +36,9 @@ public class MenuSimpleScreen extends MenuBaseScreen {
 
     @Override
     protected void init() {
-        this.clearWidgets();
+        this.clearWidgets(); this.clearIcons();
         this.actionButtons.clear();
+        this.actionIcons.clear();
         MenuCache.fetch(section, filter);
         JsonObject data = MenuCache.get(section, filter);
         if (data != null) {
@@ -71,8 +77,9 @@ public class MenuSimpleScreen extends MenuBaseScreen {
     }
 
     private void rebuild(JsonObject data) {
-        this.clearWidgets();
+        this.clearWidgets(); this.clearIcons();
         this.actionButtons.clear();
+        this.actionIcons.clear();
         renderData(data);
     }
 
@@ -127,6 +134,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
             btn.active = enabled;
             this.addRenderableWidget(btn);
             this.actionButtons.add(btn);
+            this.actionIcons.add(iconOf(getStr(b, "icon", "")));
         }
 
         // Editor button for editable menus
@@ -169,6 +177,13 @@ public class MenuSimpleScreen extends MenuBaseScreen {
             // find hovered button by matching y/label order is brittle; easier check widget hover
         }
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+
+        for (int i = 0; i < actionButtons.size() && i < actionIcons.size(); i++) {
+            Button btn = actionButtons.get(i);
+            ItemStack icon = actionIcons.get(i);
+            if (icon.isEmpty()) continue;
+            extractor.item(icon, btn.getX() + 4, btn.getY() + 2);
+        }
 
         // Render lore for hovered action button
         if (data != null) {

@@ -25,14 +25,14 @@ public class MenuEditorScreen extends MenuBaseScreen {
         this.menuId = menuId == null || menuId.isEmpty() ? "main" : menuId;
     }
 
-    @Override protected void init() { this.clearWidgets(); MenuCache.fetch("editor", menuId); render(MenuCache.get("editor", menuId)); }
-    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("editor", menuId); } JsonObject d = MenuCache.get("editor", menuId); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
+    @Override protected void init() { this.clearWidgets(); this.clearIcons(); MenuCache.fetch("editor", menuId); render(MenuCache.get("editor", menuId)); }
+    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("editor", menuId); } JsonObject d = MenuCache.get("editor", menuId); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); this.clearIcons(); render(d); } }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (maxScroll > 0) {
             int next = Math.max(0, Math.min(maxScroll, scrollOffset - (int)(scrollY * 12)));
-            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("editor", menuId); if (d != null) { this.clearWidgets(); render(d); } }
+            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("editor", menuId); if (d != null) { this.clearWidgets(); this.clearIcons(); render(d); } }
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -54,7 +54,7 @@ public class MenuEditorScreen extends MenuBaseScreen {
             if (!el.isJsonObject()) continue;
             JsonObject m = el.getAsJsonObject();
             String id = getStr(m, "id", ""); String name = getStr(m, "name", id);
-            Button tb = Button.builder(Component.literal(cut(name, tabW - 6)), b -> { menuId = id; selectedButton = null; lastData = null; MenuCache.fetch("editor", menuId); this.clearWidgets(); render(MenuCache.get("editor", menuId)); })
+            Button tb = Button.builder(Component.literal(cut(name, tabW - 6)), b -> { menuId = id; selectedButton = null; lastData = null; MenuCache.fetch("editor", menuId); this.clearWidgets(); this.clearIcons(); render(MenuCache.get("editor", menuId)); })
                     .bounds(tx, y, tabW, 20).build();
             tb.active = !id.equals(this.menuId);
             this.addRenderableWidget(tb);
@@ -88,8 +88,8 @@ public class MenuEditorScreen extends MenuBaseScreen {
             int nameW = w - hideW - slotW - 4;
             String nameLabel = (sel ? "> " : "") + (hidden ? "[aus] " : "") + label + " (" + slot + ")";
             this.addRenderableWidget(Button.builder(Component.literal(cut(nameLabel, nameW - 6)), press -> {
-                if (selectedButton == null) { selectedButton = id; this.clearWidgets(); render(d); }
-                else if (selectedButton.equals(id)) { selectedButton = null; this.clearWidgets(); render(d); }
+                if (selectedButton == null) { selectedButton = id; this.clearWidgets(); this.clearIcons(); render(d); }
+                else if (selectedButton.equals(id)) { selectedButton = null; this.clearWidgets(); this.clearIcons(); render(d); }
                 else {
                     // swap/move selected to this button's slot
                     JsonObject o = new JsonObject(); o.addProperty("menu","editor"); o.addProperty("action","move"); o.addProperty("menuId", menuId); o.addProperty("button", selectedButton); o.addProperty("toSlot", slot);
@@ -103,7 +103,7 @@ public class MenuEditorScreen extends MenuBaseScreen {
 
             // Slot nudge
             this.addRenderableWidget(Button.builder(Component.literal("<>"), press -> {
-                selectedButton = id.equals(selectedButton) ? null : id; this.clearWidgets(); render(d);
+                selectedButton = id.equals(selectedButton) ? null : id; this.clearWidgets(); this.clearIcons(); render(d);
             }).bounds(x + nameW + 2 + hideW + 2, y, slotW, 20).build());
             y += 22;
         }

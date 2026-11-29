@@ -15,14 +15,14 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     private int maxScroll = 0;
     public MenuEventConfigScreen(Screen parent) { super("Event-Konfiguration", parent); }
 
-    @Override protected void init() { this.clearWidgets(); MenuCache.fetch("event_config", ""); render(MenuCache.get("event_config", "")); }
-    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("event_config", ""); } JsonObject d = MenuCache.get("event_config", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
+    @Override protected void init() { this.clearWidgets(); this.clearIcons(); MenuCache.fetch("event_config", ""); render(MenuCache.get("event_config", "")); }
+    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("event_config", ""); } JsonObject d = MenuCache.get("event_config", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); this.clearIcons(); render(d); } }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         if (maxScroll > 0) {
             int next = Math.max(0, Math.min(maxScroll, scrollOffset - (int)(scrollY * 12)));
-            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("event_config", ""); if (d != null) { this.clearWidgets(); render(d); } }
+            if (next != scrollOffset) { scrollOffset = next; JsonObject d = MenuCache.get("event_config", ""); if (d != null) { this.clearWidgets(); this.clearIcons(); render(d); } }
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);

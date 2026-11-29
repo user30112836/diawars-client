@@ -18,8 +18,8 @@ public class MenuImageScreen extends MenuBaseScreen {
 
     public MenuImageScreen(Screen parent) { super("Bilder", parent); }
 
-    @Override protected void init() { this.clearWidgets(); MenuCache.fetch("image", String.valueOf(page)); render(MenuCache.get("image", String.valueOf(page))); }
-    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("image", String.valueOf(page)); } JsonObject d = MenuCache.get("image", String.valueOf(page)); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
+    @Override protected void init() { this.clearWidgets(); this.clearIcons(); MenuCache.fetch("image", String.valueOf(page)); render(MenuCache.get("image", String.valueOf(page))); }
+    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("image", String.valueOf(page)); } JsonObject d = MenuCache.get("image", String.valueOf(page)); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); this.clearIcons(); render(d); } }
 
     private void render(JsonObject data) {
         if (data == null) { addBackButton(this.height - 34); return; }
@@ -32,9 +32,9 @@ public class MenuImageScreen extends MenuBaseScreen {
         int x = (this.width - btnW) / 2;
 
         int uploadW = Math.min(280, this.width - margin * 2);
-        this.addRenderableWidget(Button.builder(Component.literal("Bild hochladen"), b -> {
+        addIconButton(Button.builder(Component.literal("Bild hochladen"), b -> {
             JsonObject o = new JsonObject(); o.addProperty("menu","image"); o.addProperty("action","upload"); MenuCache.action(o);
-        }).bounds((this.width - uploadW) / 2, y, uploadW, 20).build());
+        }).bounds((this.width - uploadW) / 2, y, uploadW, 20).build(), "map");
         y += 28;
 
         List<String> files = new ArrayList<>();
@@ -44,9 +44,9 @@ public class MenuImageScreen extends MenuBaseScreen {
         } else {
             for (String file : files) {
                 if (y > this.height - 80) break;
-                this.addRenderableWidget(Button.builder(Component.literal(cut(file, btnW - 10)), b -> {
+                addIconButton(Button.builder(Component.literal(cut(file, btnW - 10)), b -> {
                     JsonObject o = new JsonObject(); o.addProperty("menu","image"); o.addProperty("action","get"); o.addProperty("file", file); MenuCache.action(o);
-                }).bounds(x, y, btnW, 20).build());
+                }).bounds(x, y, btnW, 20).build(), "filled_map");
                 y += 24;
             }
         }
@@ -61,7 +61,7 @@ public class MenuImageScreen extends MenuBaseScreen {
         addBackButton(this.height - 34);
     }
 
-    private void changePage(int delta) { page = Math.max(0, page + delta); lastData = null; MenuCache.fetch("image", String.valueOf(page)); this.clearWidgets(); render(MenuCache.get("image", String.valueOf(page))); }
+    private void changePage(int delta) { page = Math.max(0, page + delta); lastData = null; MenuCache.fetch("image", String.valueOf(page)); this.clearWidgets(); this.clearIcons(); render(MenuCache.get("image", String.valueOf(page))); }
 
     @Override public void extractRenderState(GuiGraphicsExtractor e, int mx, int my, float pt) {
         super.extractRenderState(e, mx, my, pt);

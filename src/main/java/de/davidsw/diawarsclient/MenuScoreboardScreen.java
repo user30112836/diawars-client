@@ -13,8 +13,8 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
     private int refetchIn = 40;
     public MenuScoreboardScreen(Screen parent) { super("Sidebar-Einstellungen", parent); }
 
-    @Override protected void init() { this.clearWidgets(); MenuCache.fetch("scoreboard", ""); render(MenuCache.get("scoreboard", "")); }
-    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("scoreboard", ""); } JsonObject d = MenuCache.get("scoreboard", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
+    @Override protected void init() { this.clearWidgets(); this.clearIcons(); MenuCache.fetch("scoreboard", ""); render(MenuCache.get("scoreboard", "")); }
+    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("scoreboard", ""); } JsonObject d = MenuCache.get("scoreboard", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); this.clearIcons(); render(d); } }
 
     private void render(JsonObject d) {
         if (d == null) { addBackButton(this.height - 34); return; }

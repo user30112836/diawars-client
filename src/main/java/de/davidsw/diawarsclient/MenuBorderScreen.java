@@ -12,8 +12,8 @@ public class MenuBorderScreen extends MenuBaseScreen {
 
     public MenuBorderScreen(Screen parent) { super("Border-Einstellungen", parent); }
 
-    @Override protected void init() { this.clearWidgets(); MenuCache.fetch("border", ""); render(MenuCache.get("border", "")); }
-    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("border", ""); } JsonObject d = MenuCache.get("border", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); render(d); } }
+    @Override protected void init() { this.clearWidgets(); this.clearIcons(); MenuCache.fetch("border", ""); render(MenuCache.get("border", "")); }
+    @Override public void tick() { if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("border", ""); } JsonObject d = MenuCache.get("border", ""); if (d != null && d != lastData) { lastData = d; this.clearWidgets(); this.clearIcons(); render(d); } }
 
     private void render(JsonObject d) {
         if (d == null) { addBackButton(this.height - 34); return; }

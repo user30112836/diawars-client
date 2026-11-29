@@ -3,12 +3,22 @@ package de.davidsw.diawarsclient;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** Base for client menu GUI screens. */
 public abstract class MenuBaseScreen extends Screen {
     protected final Screen parent;
     protected final int margin = 20;
+    protected final List<IconEntry> iconEntries = new ArrayList<>();
+
+    protected record IconEntry(Button button, ItemStack icon) {}
 
     protected MenuBaseScreen(String title, Screen parent) {
         super(Component.literal(title));
@@ -46,9 +56,34 @@ public abstract class MenuBaseScreen extends Screen {
                 b -> this.onClose()).bounds(x, y, width, 20).build());
     }
 
+    protected Button addIconButton(Button button, String icon) {
+        this.addRenderableWidget(button);
+        this.iconEntries.add(new IconEntry(button, iconOf(icon)));
+        return button;
+    }
+
+    protected void clearIcons() {
+        this.iconEntries.clear();
+    }
+
+    protected static ItemStack iconOf(String icon) {
+        if (icon == null || icon.isBlank()) return ItemStack.EMPTY;
+        try {
+            Identifier id = Identifier.fromNamespaceAndPath("minecraft", icon.toLowerCase(java.util.Locale.ROOT));
+            return BuiltInRegistries.ITEM.getOptional(id).map(ItemStack::new).orElse(ItemStack.EMPTY);
+        } catch (Exception e) {
+            return ItemStack.EMPTY;
+        }
+    }
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        for (IconEntry entry : iconEntries) {
+            if (entry.icon().isEmpty()) continue;
+            Button b = entry.button();
+            extractor.item(entry.icon(), b.getX() + 4, b.getY() + 2);
+        }
         extractor.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
     }
 
