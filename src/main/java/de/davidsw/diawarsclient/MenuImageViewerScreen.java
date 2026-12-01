@@ -71,7 +71,13 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             for (char c : value.toCharArray()) {
                 if (Character.isDigit(c) && digits.length() < 2) digits.append(c);
             }
-            String clean = digits.toString();
+            String clean;
+            if (digits.length() == 0) {
+                clean = ""; // allow clearing the field while editing
+            } else {
+                int amount = Integer.parseInt(digits.toString());
+                clean = String.valueOf(Math.max(1, Math.min(64, amount)));
+            }
             this.countValue = clean;
             if (!clean.equals(value)) this.countBox.setValue(clean);
         });
