@@ -47,7 +47,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         });
         this.addRenderableWidget(this.countBox);
 
-        this.addRenderableWidget(Button.builder(Component.literal("Karten geben"), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("Bilder holen"), b -> {
             int count = 1;
             try { count = Integer.parseInt(this.countBox.getValue()); } catch (Exception ignored) { }
             count = Math.max(1, Math.min(64, count));

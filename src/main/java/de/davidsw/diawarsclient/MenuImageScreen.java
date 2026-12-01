@@ -101,7 +101,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             final int mapId = parsedMapId;
             int buttonY = y + (46 - 20) / 2;
 
-            Button give = Button.builder(Component.literal("Karte"), b -> {
+            Button give = Button.builder(Component.literal("Bild holen"), b -> {
                 JsonObject o = new JsonObject();
                 o.addProperty("menu", "image");
                 o.addProperty("action", "get");
