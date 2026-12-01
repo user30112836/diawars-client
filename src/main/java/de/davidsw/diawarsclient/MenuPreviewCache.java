@@ -18,8 +18,9 @@ import java.util.Set;
 
 /**
  * Thumbnails for the gallery image menu. The server only hands out its own
- * player's 128x128 map thumbnails; answers are decoded on the client thread
- * and cached as DynamicTextures for the life of the connection.
+ * player's 128x128 map thumbnails, in chunks (a single base64 string would
+ * overflow the 32767-char packet codec). Answers are decoded on the client
+ * thread and cached as DynamicTextures for the life of the connection.
  */
 public final class MenuPreviewCache {
     private static final Logger LOGGER = LoggerFactory.getLogger("Diawars Menu Previews");
@@ -28,8 +29,10 @@ public final class MenuPreviewCache {
     public enum State { NONE, LOADING, READY, ERROR }
 
     private record Entry(State state, String hash, Identifier texture, DynamicTexture dynamic, long errorAt) {}
+    private record Assembly(String hash, String[] parts, int received) {}
 
     private static final Map<String, Entry> ENTRIES = new HashMap<>();
+    private static final Map<String, Assembly> ASSEMBLIES = new HashMap<>();
     private static final Set<String> PENDING = new HashSet<>();
     private static int nextId = 0;
 
@@ -69,38 +72,68 @@ public final class MenuPreviewCache {
         }
     }
 
-    /** Decodes a server answer; always called on the client thread. */
+    /** Handles one chunk; always called on the client thread. */
     public static void handleData(Minecraft client, String json) {
         if (client == null) return;
+        JsonObject doc;
         String file;
         try {
-            JsonObject doc = GSON.fromJson(json, JsonObject.class);
+            doc = GSON.fromJson(json, JsonObject.class);
             if (doc == null || !doc.has("file") || !doc.get("file").isJsonPrimitive()) return;
             file = doc.get("file").getAsString();
         } catch (Exception e) {
             return;
         }
-        synchronized (ENTRIES) {
-            PENDING.remove(file);
-        }
-        if (docHasError(json)) {
+        if (doc.has("error") && doc.get("error").isJsonPrimitive()) {
             synchronized (ENTRIES) {
+                PENDING.remove(file);
+                ASSEMBLIES.remove(file);
                 ENTRIES.put(file, new Entry(State.ERROR, null, null, null, System.currentTimeMillis()));
             }
             return;
         }
         String hash;
-        String base64;
+        int index;
+        int total;
+        String chunk;
         try {
-            JsonObject doc = GSON.fromJson(json, JsonObject.class);
             hash = doc.get("hash").getAsString();
-            base64 = doc.get("data").getAsString();
+            index = doc.get("index").getAsInt();
+            total = doc.get("total").getAsInt();
+            chunk = doc.get("chunk").getAsString();
         } catch (Exception e) {
-            synchronized (ENTRIES) {
-                ENTRIES.put(file, new Entry(State.ERROR, null, null, null, System.currentTimeMillis()));
-            }
+            markError(file);
             return;
         }
+        if (total < 1 || total > 8192 || index < 0 || index >= total) {
+            markError(file);
+            return;
+        }
+        String base64;
+        synchronized (ENTRIES) {
+            Assembly assembly = ASSEMBLIES.get(file);
+            if (assembly == null || !hash.equalsIgnoreCase(assembly.hash())) {
+                assembly = new Assembly(hash, new String[total], 0);
+                ASSEMBLIES.put(file, assembly);
+            }
+            String[] parts = assembly.parts();
+            if (parts.length != total) {
+                assembly = new Assembly(hash, new String[total], 0);
+                ASSEMBLIES.put(file, assembly);
+                parts = assembly.parts();
+            }
+            if (parts[index] != null) return; // duplicate chunk
+            parts[index] = chunk;
+            int received = assembly.received() + 1;
+            ASSEMBLIES.put(file, new Assembly(hash, parts, received));
+            if (received < total) return;
+            ASSEMBLIES.remove(file);
+            PENDING.remove(file);
+            StringBuilder joined = new StringBuilder();
+            for (String part : parts) joined.append(part);
+            base64 = joined.toString();
+        }
+
         Entry old;
         synchronized (ENTRIES) {
             old = ENTRIES.get(file);
@@ -142,17 +175,10 @@ public final class MenuPreviewCache {
         }
     }
 
-    private static boolean docHasError(String json) {
-        try {
-            JsonObject doc = GSON.fromJson(json, JsonObject.class);
-            return doc != null && doc.has("error") && doc.get("error").isJsonPrimitive();
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
     private static void markError(String file) {
         synchronized (ENTRIES) {
+            PENDING.remove(file);
+            ASSEMBLIES.remove(file);
             ENTRIES.put(file, new Entry(State.ERROR, null, null, null, System.currentTimeMillis()));
         }
     }
@@ -183,6 +209,7 @@ public final class MenuPreviewCache {
                 }
             }
             ENTRIES.clear();
+            ASSEMBLIES.clear();
             PENDING.clear();
         }
     }

@@ -15,13 +15,15 @@ public final class MenuCache {
 
     private static volatile JsonSender fetchSender;
     private static volatile JsonSender actionSender;
+    private static volatile JsonSender pageSizeSender;
 
     private MenuCache() {
     }
 
-    public static void init(JsonSender fetchSender, JsonSender actionSender) {
+    public static void init(JsonSender fetchSender, JsonSender actionSender, JsonSender pageSizeSender) {
         MenuCache.fetchSender = fetchSender;
         MenuCache.actionSender = actionSender;
+        MenuCache.pageSizeSender = pageSizeSender;
     }
 
     public static boolean fetch(String section, String filter) {
@@ -36,6 +38,15 @@ public final class MenuCache {
     public static boolean action(JsonObject doc) {
         JsonSender sender = actionSender;
         if (sender == null || doc == null) return false;
+        return sender.send(doc.toString());
+    }
+
+    /** Tells the server how many gallery rows fit the current GUI. */
+    public static boolean pageSize(int rows) {
+        JsonSender sender = pageSizeSender;
+        if (sender == null) return false;
+        JsonObject doc = new JsonObject();
+        doc.addProperty("rows", rows);
         return sender.send(doc.toString());
     }
 

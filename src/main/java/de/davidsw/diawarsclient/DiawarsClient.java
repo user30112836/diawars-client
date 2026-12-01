@@ -73,6 +73,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(MenuFetchPayload.TYPE, MenuFetchPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(MenuActionPayload.TYPE, MenuActionPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(MenuPreviewRequestPayload.TYPE, MenuPreviewRequestPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MenuPageSizePayload.TYPE, MenuPageSizePayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(HandshakeAckPayload.TYPE, HandshakeAckPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
@@ -218,7 +219,11 @@ public class DiawarsClient implements ClientModInitializer {
 				json -> ServerHandshake.isActive()
 						&& ClientPlayNetworking.canSend(MenuActionPayload.TYPE)
 						&& Minecraft.getInstance().getConnection() != null
-						&& sendMenuAction(json));
+						&& sendMenuAction(json),
+				json -> ServerHandshake.isActive()
+						&& ClientPlayNetworking.canSend(MenuPageSizePayload.TYPE)
+						&& Minecraft.getInstance().getConnection() != null
+						&& sendMenuPageSize(json));
 		MenuPreviewCache.init(json -> ServerHandshake.isActive()
 				&& ClientPlayNetworking.canSend(MenuPreviewRequestPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
@@ -414,6 +419,15 @@ public class DiawarsClient implements ClientModInitializer {
 	private static boolean sendMenuPreview(String json) {
 		try {
 			ClientPlayNetworking.send(new MenuPreviewRequestPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendMenuPageSize(String json) {
+		try {
+			ClientPlayNetworking.send(new MenuPageSizePayload(json));
 			return true;
 		} catch (Exception e) {
 			return false;

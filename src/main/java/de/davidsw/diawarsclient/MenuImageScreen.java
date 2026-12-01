@@ -21,8 +21,6 @@ public class MenuImageScreen extends MenuBaseScreen {
     private int page = 0;
     private JsonObject lastData;
     private int refetchIn = 40;
-    private int scrollOffset = 0;
-    private int maxScroll = 0;
     private final List<ImageRow> rows = new ArrayList<>();
 
     public MenuImageScreen(Screen parent) { super("Bilder", parent); }
@@ -32,6 +30,10 @@ public class MenuImageScreen extends MenuBaseScreen {
         this.clearWidgets();
         this.clearIcons();
         this.rows.clear();
+        // Handshake: tell the server how many rows fit this GUI size, so it
+        // sends exactly that many images for this page (no scrolling needed).
+        int fitRows = Math.max(1, (this.height - 62 - 66 + 4) / 50);
+        MenuCache.pageSize(fitRows);
         MenuCache.fetch("image", String.valueOf(page));
         render(MenuCache.get("image", String.valueOf(page)));
     }
@@ -50,25 +52,6 @@ public class MenuImageScreen extends MenuBaseScreen {
             this.rows.clear();
             render(d);
         }
-    }
-
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (maxScroll > 0) {
-            int next = Math.max(0, Math.min(maxScroll, scrollOffset - (int) (scrollY * 12)));
-            if (next != scrollOffset) {
-                scrollOffset = next;
-                JsonObject d = MenuCache.get("image", String.valueOf(page));
-                if (d != null) {
-                    this.clearWidgets();
-                    this.clearIcons();
-                    this.rows.clear();
-                    render(d);
-                }
-            }
-            return true;
-        }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     private void render(JsonObject data) {
@@ -108,14 +91,10 @@ public class MenuImageScreen extends MenuBaseScreen {
 
         int top = 62;
         int bottom = this.height - 66;
-        int viewH = Math.max(20, bottom - top);
-        int contentH = entries.isEmpty() ? 0 : entries.size() * 50 - 4;
-        maxScroll = Math.max(0, contentH - viewH);
-        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
 
         for (int i = 0; i < entries.size(); i++) {
-            int y = top + i * 50 - scrollOffset;
-            if (y + 46 < top || y > bottom) continue;
+            int y = top + i * 50;
+            if (y + 46 > bottom) break;
             String file = entries.get(i)[0];
             int parsedMapId;
             try { parsedMapId = Integer.parseInt(entries.get(i)[1]); } catch (Exception e) { parsedMapId = -1; }
@@ -153,7 +132,6 @@ public class MenuImageScreen extends MenuBaseScreen {
 
     private void changePage(int delta) {
         page = Math.max(0, page + delta);
-        scrollOffset = 0;
         lastData = null;
         MenuCache.fetch("image", String.valueOf(page));
         this.clearWidgets();
