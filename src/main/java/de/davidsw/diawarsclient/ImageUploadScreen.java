@@ -10,7 +10,11 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -35,6 +39,8 @@ public class ImageUploadScreen extends Screen {
     private EditBox pathField;
     private EditBox nameField;
     private Button uploadButton;
+    private Button refreshButton;
+    private Button backButton;
     private Button gameFolderButton;
     private Button picturesButton;
     private Button downloadsButton;
@@ -123,20 +129,38 @@ public class ImageUploadScreen extends Screen {
                 Component.literal(""), this.font);
         this.addRenderableWidget(this.statusLine);
 
+        // Refresh moved to an icon button in the upper-left corner.
+        this.refreshButton = Button.builder(Component.literal(""),
+                button -> this.refreshList())
+                .bounds(4, 4, 20, 20).build();
+        this.addRenderableWidget(this.refreshButton);
+
         // Scale the button row down on narrow GUI widths (see UiFit).
-        int[] buttons = UiFit.fit(new int[]{110, 110, 110}, 8, this.width - 20, 30, 4);
-        int rowWidth = buttons[0] + buttons[1] + buttons[2] + buttons[3] * 2;
+        boolean hasBack = this.parent != null;
+        int buttonCount = hasBack ? 3 : 2;
+        int[] widths = new int[buttonCount];
+        java.util.Arrays.fill(widths, 110);
+        int[] buttons = UiFit.fit(widths, 8, this.width - 20, 30, 4);
+        int rowWidth = 0;
+        for (int i = 0; i < buttonCount; i++) rowWidth += buttons[i];
+        rowWidth += buttons[buttonCount] * (buttonCount - 1);
         int buttonX = (this.width - rowWidth) / 2;
         int buttonY = this.height - 30;
+        int cursor = buttonX;
         this.addRenderableWidget(Button.builder(Component.literal("Schließen"),
-                button -> this.onClose())
-                .bounds(buttonX, buttonY, buttons[0], 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Aktualisieren"),
-                button -> this.refreshList())
-                .bounds(buttonX + buttons[0] + buttons[3], buttonY, buttons[1], 20).build());
+                button -> this.closeDialog())
+                .bounds(cursor, buttonY, buttons[0], 20).build());
+        cursor += buttons[0] + buttons[buttonCount];
+        if (hasBack) {
+            this.backButton = Button.builder(Component.literal("Zurück"),
+                    button -> this.openParent())
+                    .bounds(cursor, buttonY, buttons[1], 20).build();
+            this.addRenderableWidget(this.backButton);
+            cursor += buttons[1] + buttons[buttonCount];
+        }
         this.uploadButton = Button.builder(Component.literal("Weiter"),
                 button -> this.onUpload())
-                .bounds(buttonX + buttons[0] + buttons[3] + buttons[1] + buttons[3], buttonY, buttons[2], 20).build();
+                .bounds(cursor, buttonY, buttons[buttonCount - 1], 20).build();
         this.addRenderableWidget(this.uploadButton);
 
         this.refreshList();
@@ -202,6 +226,24 @@ public class ImageUploadScreen extends Screen {
         }
     }
 
+    /** Closes the dialog completely. */
+    private void closeDialog() {
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(null);
+        } else {
+            super.onClose();
+        }
+    }
+
+    /** Returns to the menu this screen was opened from, when available. */
+    private void openParent() {
+        if (this.parent != null && this.minecraft != null) {
+            this.minecraft.gui.setScreen(this.parent);
+        } else {
+            closeDialog();
+        }
+    }
+
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
         // NOTE: do NOT call extractBackground here: the Gui already extracts
@@ -209,6 +251,9 @@ public class ImageUploadScreen extends Screen {
         // throws "Can only blur once per frame".
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
         extractor.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
+        if (this.refreshButton != null) {
+            extractor.item(refreshIcon(), this.refreshButton.getX() + 2, this.refreshButton.getY() + 2);
+        }
     }
 
     @Override
@@ -269,7 +314,7 @@ public class ImageUploadScreen extends Screen {
             return;
         }
 
-        this.minecraft.gui.setScreen(new ImageCropScreen(source, effectiveName));
+        this.minecraft.gui.setScreen(new ImageCropScreen(source, effectiveName, this.parent));
     }
 
     private void setStatus(String text, ChatFormatting color) {
@@ -287,6 +332,15 @@ public class ImageUploadScreen extends Screen {
             tail = tail.substring(1);
         }
         return "..." + tail;
+    }
+
+    private static ItemStack refreshIcon() {
+        try {
+            return BuiltInRegistries.ITEM.getOptional(Identifier.fromNamespaceAndPath("minecraft", "clock"))
+                    .map(ItemStack::new).orElseGet(() -> new ItemStack(Items.CLOCK));
+        } catch (Exception e) {
+            return new ItemStack(Items.CLOCK);
+        }
     }
 
     private boolean canSendNow() {

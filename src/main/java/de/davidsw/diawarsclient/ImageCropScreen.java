@@ -39,6 +39,17 @@ public class ImageCropScreen extends Screen {
 
     private final File sourceFile;
     private final String uploadName;
+    /** Menu to return to after upload, when opened via the client mod menu. */
+    private final Screen menuParent;
+
+    /** True after Hochladen; progress renders inside this dialog. */
+    private boolean uploadActive;
+    private boolean uploadDone;
+    private boolean wasBusy;
+    private long uploadStartedAt;
+    private String uploadError;
+    private Button closeUploadButton;
+    private Button backToMenuButton;
 
     /** Split mode: the selection yields a rows×cols grid of images. */
     private boolean splitUploads;
@@ -67,6 +78,8 @@ public class ImageCropScreen extends Screen {
     private double grabDY;
 
     private Button confirmButton;
+    private Button backToCropButton;
+    private Button wholeImageButton;
     private Button minusButton;
     private Button plusButton;
     private Button splitButton;
@@ -82,9 +95,14 @@ public class ImageCropScreen extends Screen {
     private String lastInfo = "";
 
     public ImageCropScreen(File sourceFile, String uploadName) {
+        this(sourceFile, uploadName, null);
+    }
+
+    public ImageCropScreen(File sourceFile, String uploadName, Screen menuParent) {
         super(Component.literal("Bild zuschneiden"));
         this.sourceFile = sourceFile;
         this.uploadName = uploadName;
+        this.menuParent = menuParent;
     }
 
     @Override
@@ -131,16 +149,38 @@ public class ImageCropScreen extends Screen {
         this.plusButton = Button.builder(Component.literal("+"),
                 button -> this.resizeBy(1)).bounds(buttonX + smallWidth + gap, buttonY, bottom[1], 20).build();
         this.addRenderableWidget(this.plusButton);
-        this.addRenderableWidget(Button.builder(Component.literal("Ganzes Bild"),
+        this.wholeImageButton = Button.builder(Component.literal("Ganzes Bild"),
                 button -> this.fitWholeImage())
-                .bounds(buttonX + (smallWidth + gap) * 2, buttonY, buttonWidth, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Zurück"),
-                button -> this.minecraft.gui.setScreen(new ImageUploadScreen()))
-                .bounds(buttonX + (smallWidth + gap) * 2 + buttonWidth + gap, buttonY, bottom[3], 20).build());
+                .bounds(buttonX + (smallWidth + gap) * 2, buttonY, buttonWidth, 20).build();
+        this.addRenderableWidget(this.wholeImageButton);
+        this.backToCropButton = Button.builder(Component.literal("Zurück"),
+                button -> {
+                    ImageUploadScreen upload = new ImageUploadScreen();
+                    upload.setParent(this.menuParent);
+                    this.minecraft.gui.setScreen(upload);
+                })
+                .bounds(buttonX + (smallWidth + gap) * 2 + buttonWidth + gap, buttonY, bottom[3], 20).build();
+        this.addRenderableWidget(this.backToCropButton);
         this.confirmButton = Button.builder(Component.literal("Hochladen"),
                 button -> this.onConfirm())
                 .bounds(buttonX + (smallWidth + gap) * 2 + (buttonWidth + gap) * 2, buttonY, bottom[4], 20).build();
         this.addRenderableWidget(this.confirmButton);
+
+        // Upload-finished actions, shown inside the still-open dialog.
+        int finalW = Math.min(110, Math.max(60, (this.width - 20) / (this.menuParent != null ? 2 : 1) - 8));
+        int finalX = (this.width - (finalW * (this.menuParent != null ? 2 : 1) + (this.menuParent != null ? 8 : 0))) / 2;
+        this.closeUploadButton = Button.builder(Component.literal("Schließen"),
+                button -> this.closeDialog())
+                .bounds(finalX, buttonY, finalW, 20).build();
+        this.closeUploadButton.visible = false;
+        this.addRenderableWidget(this.closeUploadButton);
+        if (this.menuParent != null) {
+            this.backToMenuButton = Button.builder(Component.literal("Zurück zur Bild-Menü"),
+                    button -> this.openParentMenu())
+                    .bounds(finalX + finalW + 8, buttonY, finalW, 20).build();
+            this.backToMenuButton.visible = false;
+            this.addRenderableWidget(this.backToMenuButton);
+        }
     }
 
     /**
@@ -255,7 +295,30 @@ public class ImageCropScreen extends Screen {
     @Override
     public void tick() {
         boolean ready = this.previewTexture != null;
-        this.confirmButton.active = ready;
+        if (this.uploadActive) {
+            this.confirmButton.active = false;
+            this.confirmButton.visible = false;
+            this.minusButton.active = false;
+            this.plusButton.active = false;
+            if (this.splitButton != null) this.splitButton.active = false;
+            if (this.rowsButton != null) { this.rowsButton.active = false; this.colsButton.active = false; }
+            if (this.minusButton != null) this.minusButton.visible = false;
+            if (this.plusButton != null) this.plusButton.visible = false;
+            if (this.wholeImageButton != null) this.wholeImageButton.visible = false;
+            if (this.backToCropButton != null) this.backToCropButton.visible = false;
+            if (this.closeUploadButton != null) this.closeUploadButton.visible = this.uploadDone;
+            if (this.backToMenuButton != null) this.backToMenuButton.visible = this.uploadDone;
+            tickUpload();
+            return;
+        }
+        if (this.minusButton != null) this.minusButton.visible = true;
+        if (this.plusButton != null) this.plusButton.visible = true;
+        if (this.wholeImageButton != null) this.wholeImageButton.visible = true;
+        if (this.backToCropButton != null) this.backToCropButton.visible = true;
+        if (this.closeUploadButton != null) this.closeUploadButton.visible = false;
+        if (this.backToMenuButton != null) this.backToMenuButton.visible = false;
+        this.confirmButton.visible = true;
+        this.confirmButton.active = ready && !this.uploadActive;
         this.minusButton.active = ready;
         this.plusButton.active = ready;
         if (this.splitButton != null) {
@@ -290,6 +353,80 @@ public class ImageCropScreen extends Screen {
         } else if (this.loadError != null && !this.loadError.equals(this.lastInfo)) {
             this.lastInfo = this.loadError;
             this.infoLine.setMessage(this.clippedText(this.loadError).withStyle(ChatFormatting.RED));
+        }
+    }
+
+    private void tickUpload() {
+        if (this.uploadDone) {
+            // still show final choice; error/completion text already set
+        } else {
+            String offerError = ImageUploader.consumeOfferError();
+            if (offerError != null) {
+                this.uploadError = offerError;
+                this.uploadDone = true;
+                this.wasBusy = false;
+            }
+            String overlayError = ImageUploader.overlayErrorSince(this.uploadStartedAt);
+            if (overlayError != null && this.uploadError == null) {
+                this.uploadError = overlayError;
+                this.uploadDone = true;
+                this.wasBusy = false;
+            }
+            boolean busy = ImageUploader.uploadBusy();
+            if (busy) {
+                this.wasBusy = true;
+            } else if (this.wasBusy && this.uploadError == null) {
+                this.uploadDone = true;
+            }
+        }
+        String text = progressLabel();
+        this.lastInfo = text;
+        this.infoLine.setMessage(this.clippedText(text).withStyle(this.uploadError != null ? ChatFormatting.RED
+                : this.uploadDone ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
+        if (this.closeUploadButton != null) this.closeUploadButton.visible = this.uploadDone;
+        if (this.backToMenuButton != null) this.backToMenuButton.visible = this.uploadDone;
+    }
+
+    private String progressLabel() {
+        if (this.uploadError != null) {
+            return "Fehler: " + this.uploadError;
+        }
+        if (this.uploadDone) {
+            return "Fertig! Upload abgeschlossen.";
+        }
+        if (ImageUploader.isPreparing()) {
+            return "Bild wird vorbereitet …";
+        }
+        if (ImageUploader.isCheckingNames()) {
+            return "Aufteilung wird geprüft …";
+        }
+        int segments = ImageUploader.batchSegmentCount();
+        double progress = ImageUploader.uploadProgress();
+        int percent = progress >= 0.0 ? Math.max(0, Math.min(100, (int) Math.round(progress * 100.0))) : -1;
+        if (segments > 0) {
+            return "Teil " + ImageUploader.batchCurrentSegment() + "/" + segments
+                    + (percent >= 0 ? ": " + percent + "%" : " …");
+        }
+        if (percent >= 0) {
+            return "Upload: " + percent + "%";
+        }
+        if (ImageUploader.isWaitingForAccept()) {
+            return "Warte auf Server …";
+        }
+        return "Sende …";
+    }
+
+    private void closeDialog() {
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(null);
+        }
+    }
+
+    private void openParentMenu() {
+        if (this.menuParent != null && this.minecraft != null) {
+            this.minecraft.gui.setScreen(this.menuParent);
+        } else {
+            closeDialog();
         }
     }
 
@@ -379,6 +516,22 @@ public class ImageCropScreen extends Screen {
                 if (hy > sy0 && hy < sy1) {
                     extractor.fill(sx0, hy, sx1, hy + 1, gridColor);
                 }
+            }
+        }
+
+        if (this.uploadActive) {
+            int barX = 20;
+            int barW = Math.max(1, this.width - 40);
+            int barY = this.height - 96;
+            extractor.fill(barX, barY, barX + barW, barY + 4, 0xFF2E2E2E);
+            double progress = ImageUploader.uploadProgress();
+            if (this.uploadDone) progress = this.uploadError != null ? 0.0 : 1.0;
+            int accent = this.uploadError != null ? 0xFFFF5555 : 0xFF62E05F;
+            if (progress >= 0.0) {
+                int filled = (int) Math.round(barW * Math.max(0.0, Math.min(1.0, progress)));
+                if (filled > 0) extractor.fill(barX, barY, barX + filled, barY + 4, accent);
+            } else {
+                extractor.fill(barX, barY, barX + barW, barY + 4, accent);
             }
         }
     }
@@ -599,9 +752,15 @@ public class ImageCropScreen extends Screen {
             this.showConfirmError(error != null ? error : "Upload bereits aktiv.");
             return;
         }
-        // Everything else happens in the bottom-right HUD overlay while the
-        // dialog stays closed.
-        this.minecraft.gui.setScreen(null);
+        // Keep the dialog open and show progress inside it; no screen close.
+        this.uploadActive = true;
+        this.uploadDone = false;
+        this.wasBusy = false;
+        this.uploadError = null;
+        this.uploadStartedAt = System.currentTimeMillis();
+        this.confirmButton.active = false;
+        this.confirmButton.visible = false;
+        this.infoLine.setMessage(this.clippedText("Sende …").withStyle(ChatFormatting.YELLOW));
     }
 
     private void showConfirmError(String message) {

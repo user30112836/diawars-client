@@ -683,7 +683,7 @@ public final class ImageUploader {
      * error) when another upload is still active.
      */
     /** True while any upload phase is running (prepare, check, offer, send). */
-    private static synchronized boolean uploadBusy() {
+    public static synchronized boolean uploadBusy() {
         return checkingNames || waitingForAccept || !QUEUE.isEmpty() || batch != null || preparing;
     }
 
