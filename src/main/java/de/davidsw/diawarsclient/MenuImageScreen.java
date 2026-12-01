@@ -95,13 +95,13 @@ public class MenuImageScreen extends MenuBaseScreen {
         int top = y;
         int bottom = this.height - 66;
         int viewH = Math.max(20, bottom - top);
-        int contentH = files.isEmpty() ? 0 : files.size() * 24 - 4;
+        int contentH = files.isEmpty() ? 0 : files.size() * 48 - 4;
         maxScroll = Math.max(0, contentH - viewH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
 
         for (int i = 0; i < files.size(); i++) {
-            int drawY = top + i * 24 - scrollOffset;
-            if (drawY + 20 < top || drawY > bottom) continue;
+            int drawY = top + i * 48 - scrollOffset;
+            if (drawY + 44 < top || drawY > bottom) continue;
             String file = files.get(i);
             Button btn = Button.builder(Component.literal(""), b -> {
                 JsonObject o = new JsonObject();
@@ -109,9 +109,9 @@ public class MenuImageScreen extends MenuBaseScreen {
                 o.addProperty("action", "get");
                 o.addProperty("file", file);
                 MenuCache.action(o);
-            }).bounds(x, drawY, btnW, 20).build();
+            }).bounds(x, drawY, btnW, 44).build();
             this.addRenderableWidget(btn);
-            previewRows.add(new PreviewRow(file, x, drawY, btnW, 20));
+            previewRows.add(new PreviewRow(file, x, drawY, btnW, 44));
             MenuPreviewCache.request(this.minecraft, file);
         }
 
@@ -146,13 +146,14 @@ public class MenuImageScreen extends MenuBaseScreen {
             Identifier texture = MenuPreviewCache.textureOf(row.file());
             if (texture != null) {
                 e.blit(RenderPipelines.GUI_TEXTURED, texture,
-                        row.x() + 3, row.y() + 2, 0.0F, 0.0F,
-                        16, 16, 128, 128, 128, 128);
+                        row.x() + 2, row.y() + 2, 0.0F, 0.0F,
+                        40, 40, 128, 128, 128, 128);
             } else {
-                e.text(this.font, Component.literal("▒"), row.x() + 5, row.y() + 4, 0xFF777777);
+                e.text(this.font, Component.literal("▒▒"), row.x() + 9,
+                        row.y() + (row.height() - this.font.lineHeight) / 2, 0xFF777777);
             }
-            e.text(this.font, Component.literal(cut(row.file(), row.width() - 30)),
-                    row.x() + 24, row.y() + 5, 0xFFFFFFFF);
+            e.text(this.font, Component.literal(cut(row.file(), row.width() - 52)),
+                    row.x() + 46, row.y() + (row.height() - this.font.lineHeight) / 2, 0xFFFFFFFF);
         }
         JsonObject data = MenuCache.get("image", String.valueOf(page));
         if (data == null) {
