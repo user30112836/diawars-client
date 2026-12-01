@@ -802,6 +802,9 @@ public final class ImageUploader {
         }
         JsonObject json = new JsonObject();
         json.add("names", names);
+        json.addProperty("base", baseName);
+        json.addProperty("rows", rows);
+        json.addProperty("cols", cols);
         if (!checkSender.sendCheck(GSON.toJson(json))) {
             offerError = "Der Upload konnte nicht gestartet werden (keine Verbindung?).";
             return false;
