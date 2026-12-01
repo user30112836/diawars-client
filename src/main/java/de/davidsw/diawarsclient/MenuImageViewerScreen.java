@@ -20,6 +20,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private final int patternRows;
     private final int patternCols;
     private final boolean[] selected;
+    private boolean maximized;
     private EditBox countBox;
     private String countValue = "1";
     private EditBox renameBox;
@@ -63,7 +64,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         int controlsX = center - (fieldW + 8 + buttonW) / 2;
         int controlsY = this.height - (this.parts.length > 1 ? 92 : 86);
 
-        if (this.parts.length > 1) {
+        if (this.parts.length > 1 && !this.maximized) {
             int perRow = Math.max(1, Math.min(8, (this.width - 40) / 24));
             for (int i = 0; i < this.parts.length && i < 16; i++) {
                 int col = i % perRow;
@@ -98,37 +99,41 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             this.countValue = clean;
             if (!clean.equals(value)) this.countBox.setValue(clean);
         });
+        this.countBox.visible = !this.maximized;
         this.addRenderableWidget(this.countBox);
 
-        int renameY = this.height - (this.parts.length > 1 ? 66 : 60);
-        int renameW = Math.min(180, this.width - 200);
-        int renameX = center - (renameW + 8 + 90) / 2;
-        this.renameBox = new EditBox(this.font, renameX, renameY, renameW, 20, Component.literal(""));
-        this.renameBox.setMaxLength(32);
-        this.renameBox.setValue(this.renameValue == null ? this.label : this.renameValue);
-        this.renameBox.setResponder(v -> this.renameValue = v);
-        this.addRenderableWidget(this.renameBox);
-        this.addRenderableWidget(Button.builder(Component.literal("Umbenennen"), b -> rename())
-                .bounds(renameX + renameW + 8, renameY, 90, 20).build());
+        if (!this.maximized) {
+            int renameY = this.height - (this.parts.length > 1 ? 66 : 60);
+            int renameW = Math.min(180, this.width - 200);
+            int renameX = center - (renameW + 8 + 90) / 2;
+            this.renameBox = new EditBox(this.font, renameX, renameY, renameW, 20, Component.literal(""));
+            this.renameBox.setMaxLength(32);
+            this.renameBox.setValue(this.renameValue == null ? this.label : this.renameValue);
+            this.renameBox.setResponder(v -> this.renameValue = v);
+            this.addRenderableWidget(this.renameBox);
+            this.addRenderableWidget(Button.builder(Component.literal("Umbenennen"), b -> rename())
+                    .bounds(renameX + renameW + 8, renameY, 90, 20).build());
 
-        if (this.parts.length > 1) {
-            this.addRenderableWidget(Button.builder(Component.literal("Alle Teile"), b -> {
-                java.util.Arrays.fill(this.selected, true);
-                giveFiles(this.parts);
-            }).bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Auswahl"), b -> {
-                java.util.List<String[]> chosen = new java.util.ArrayList<>();
-                for (int i = 0; i < this.parts.length; i++) {
-                    if (this.selected[i]) chosen.add(this.parts[i]);
-                }
-                giveFiles(chosen.toArray(new String[0][]));
-            }).bounds(controlsX + fieldW + 8 + buttonW + 6, controlsY, buttonW, 20).build());
-        } else {
-            this.addRenderableWidget(Button.builder(Component.literal("Bild holen"), b ->
-                    giveFiles(this.parts))
+            java.util.List<String[]> chosen = new java.util.ArrayList<>();
+            for (int i = 0; i < this.parts.length; i++) {
+                if (i >= this.selected.length || this.selected[i]) chosen.add(this.parts[i]);
+            }
+            final String[][] chosenParts = chosen.toArray(new String[0][]);
+            this.addRenderableWidget(Button.builder(Component.literal("Bild erhalten"), b ->
+                    giveFiles(chosenParts))
                     .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
         }
         addBackButton(this.height - 34);
+        int maximizeW = Math.min(120, this.width - 20);
+        int maximizeX = this.width - maximizeW - 10;
+        if (maximizeX < 10) maximizeX = 10;
+        this.addRenderableWidget(Button.builder(Component.literal(this.maximized ? "Verkleinern" : "Maximieren"), b -> toggleMaximized())
+                .bounds(maximizeX, this.height - 34, maximizeW, 20).build());
+    }
+
+    private void toggleMaximized() {
+        this.maximized = !this.maximized;
+        this.init();
     }
 
     private void rename() {
@@ -165,17 +170,17 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor e, int mx, int my, float pt) {
         super.extractRenderState(e, mx, my, pt);
-        int areaTop = 32;
-        int areaBottom = this.height - (this.parts.length > 1 ? 176 : 132);
-        int maxW = Math.max(64, this.width - 40);
-        int maxH = Math.max(48, areaBottom - areaTop);
+        int areaTop = this.maximized ? 0 : 32;
+        int areaBottom = this.maximized ? this.height : this.height - (this.parts.length > 1 ? 176 : 132);
+        int maxW = this.maximized ? Math.max(1, this.width) : Math.max(64, this.width - 40);
+        int maxH = this.maximized ? Math.max(1, this.height) : Math.max(48, areaBottom - areaTop);
 
         if (this.parts.length > 1) {
             renderPattern(e, areaTop, maxW, maxH);
         } else {
             renderSingle(e, this.parts[0], areaTop, maxW, maxH);
         }
-        e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
+        if (!this.maximized) e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
                 this.width / 2, this.height - (this.parts.length > 1 ? 104 : 98), 0xFFAAAAAA);
     }
 
@@ -245,6 +250,11 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                     e.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0.0F, 0.0F, cell, cell, texW, texH, texW, texH);
                 } else {
                     e.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, 0xFF333333);
+                }
+                boolean isSelected = no - 1 < this.selected.length && this.selected[no - 1];
+                if (!isSelected) {
+                    e.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, 0x99000000);
+                    if (cell >= 12) e.centeredText(this.font, Component.literal("×"), x + cell / 2, y + (cell - this.font.lineHeight) / 2, 0xFFFFFFFF);
                 }
             }
         }

@@ -21,6 +21,7 @@ public class MenuImageScreen extends MenuBaseScreen {
                             int nameX, int nameW, int giveX, int viewX, int buttonY) {}
 
     private int page = 0;
+    private boolean uploadAllowed = true;
     private JsonObject lastData;
     private int refetchIn = 40;
     private final List<ImageRow> rows = new ArrayList<>();
@@ -61,6 +62,9 @@ public class MenuImageScreen extends MenuBaseScreen {
         if (data.has("error") && data.get("error").isJsonPrimitive()) { addBackButton(this.height - 34); return; }
         page = getInt(data, "page", page);
         int totalPages = getInt(data, "totalPages", 1);
+        int uploadCount = getInt(data, "count", 0);
+        int uploadLimit = getInt(data, "limit", 0);
+        this.uploadAllowed = uploadLimit <= 0 || uploadCount < uploadLimit;
         JsonArray items = data.has("items") && data.get("items").isJsonArray()
                 ? data.getAsJsonArray("items") : new JsonArray();
 
@@ -73,12 +77,13 @@ public class MenuImageScreen extends MenuBaseScreen {
         int nameX = x + 48;
         int nameW = Math.max(20, giveX - nameX - 8);
 
-        addIconButton(Button.builder(Component.literal("Bild hochladen"), b -> {
+        Button uploadButton = addIconButton(Button.builder(Component.literal("Bild hochladen"), b -> {
             JsonObject o = new JsonObject();
             o.addProperty("menu", "image");
             o.addProperty("action", "upload");
             MenuCache.action(o);
         }).bounds(x, 38, Math.min(160, tableW), 20).build(), "map");
+        uploadButton.active = uploadAllowed;
 
         record Parsed(String label, String file, int mapId, boolean group, String[][] parts, int patternRows, int patternCols) {}
         List<Parsed> entries = new ArrayList<>();
@@ -119,7 +124,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             Parsed e = entries.get(i);
             int buttonY = y + (46 - 20) / 2;
 
-            Button give = Button.builder(Component.literal("Bild holen"), b -> {
+            Button give = Button.builder(Component.literal("Bild erhalten"), b -> {
                 JsonObject o = new JsonObject();
                 o.addProperty("menu", "image");
                 o.addProperty("action", "get");
@@ -178,7 +183,9 @@ public class MenuImageScreen extends MenuBaseScreen {
         super.extractRenderState(e, mx, my, pt);
         for (ImageRow row : rows) {
             drawPreview(e, row);
-            e.text(this.font, Component.literal(cut(row.label(), row.nameW())),
+            String suffix = row.group() && row.parts().length > 0 ? " [" + row.parts().length + "]" : "";
+            int suffixW = this.font.width(suffix);
+            e.text(this.font, Component.literal(cut(row.label(), Math.max(8, row.nameW() - suffixW)) + suffix),
                     row.nameX(), row.y() + (row.height() - this.font.lineHeight) / 2, 0xFFFFFFFF);
         }
         JsonObject data = MenuCache.get("image", String.valueOf(page));
@@ -224,8 +231,9 @@ public class MenuImageScreen extends MenuBaseScreen {
             int no = parseInt(part.length > 2 ? part[2] : String.valueOf(i + 1), i + 1);
             byNo.put(no, part[0]);
         }
-        int cellW = Math.max(1, size / cols);
-        int cellH = Math.max(1, size / rows);
+        int cell = Math.max(1, Math.min(size / cols, size / rows));
+        int cellW = cell;
+        int cellH = cell;
         int gridW = cellW * cols;
         int gridH = cellH * rows;
         int ox = px + (size - gridW) / 2;
