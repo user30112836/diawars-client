@@ -32,9 +32,10 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         MenuPreviewCache.request(this.minecraft, file);
 
         int fieldW = 60;
-        int giveW = 100;
+        int buttonW = 94;
         int center = this.width / 2;
-        this.countBox = new EditBox(this.font, center - giveW / 2, this.height - 82,
+        int controlsX = center - (fieldW + 8 + buttonW) / 2;
+        this.countBox = new EditBox(this.font, controlsX, this.height - 86,
                 fieldW, 20, Component.literal(""));
         this.countBox.setMaxLength(2);
         this.countBox.setValue("1");
@@ -57,7 +58,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             o.addProperty("file", file);
             o.addProperty("count", count);
             MenuCache.action(o);
-        }).bounds(center - giveW / 2 + fieldW + 6, this.height - 82, giveW - fieldW - 6, 20).build());
+        }).bounds(controlsX + fieldW + 8, this.height - 86, buttonW, 20).build());
         addBackButton(this.height - 34);
     }
 
@@ -80,18 +81,20 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             e.centeredText(this.font, Component.literal("Bild wird geladen ..."),
                     this.width / 2, this.height / 2, 0xFFAAAAAA);
         } else {
+            int areaTop = 32;
+            int areaBottom = this.height - 110;
             int maxW = Math.max(64, this.width - 40);
-            int maxH = Math.max(64, this.height - 116);
+            int maxH = Math.max(48, areaBottom - areaTop);
             double scale = Math.min((double) maxW / texW, (double) maxH / texH);
             int w = Math.max(1, (int) (texW * scale));
             int h = Math.max(1, (int) (texH * scale));
             int x = (this.width - w) / 2;
-            int y = Math.max(32, (this.height - h) / 2 - 16);
+            int y = areaTop + (maxH - h) / 2;
             e.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFF1E1E1E);
             e.blit(RenderPipelines.GUI_TEXTURED, texture,
                     x, y, 0.0F, 0.0F, w, h, texW, texH, texW, texH);
         }
         e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
-                this.width / 2 - 30, this.height - 94, 0xFFAAAAAA);
+                this.width / 2, this.height - 98, 0xFFAAAAAA);
     }
 }

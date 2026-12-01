@@ -32,7 +32,7 @@ public class MenuImageScreen extends MenuBaseScreen {
         this.rows.clear();
         // Handshake: tell the server how many rows fit this GUI size, so it
         // sends exactly that many images for this page (no scrolling needed).
-        int fitRows = Math.max(1, (this.height - 62 - 66 + 4) / 50);
+        int fitRows = Math.max(1, (this.height - 68 - 66 + 4) / 50);
         MenuCache.pageSize(fitRows);
         MenuCache.fetch("image", String.valueOf(page));
         render(MenuCache.get("image", String.valueOf(page)));
@@ -76,7 +76,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             o.addProperty("menu", "image");
             o.addProperty("action", "upload");
             MenuCache.action(o);
-        }).bounds(x, 30, Math.min(160, tableW), 20).build(), "map");
+        }).bounds(x, 38, Math.min(160, tableW), 20).build(), "map");
 
         List<String[]> entries = new ArrayList<>(); // {file, mapId}
         for (JsonElement el : items) {
@@ -89,7 +89,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             });
         }
 
-        int top = 62;
+        int top = 68;
         int bottom = this.height - 66;
 
         for (int i = 0; i < entries.size(); i++) {
@@ -174,7 +174,7 @@ public class MenuImageScreen extends MenuBaseScreen {
         int count = getInt(data, "count", 0);
         int limit = getInt(data, "limit", 0);
         e.centeredText(this.font, Component.literal("Seite " + (page + 1) + "/" + totalPages + " - " + count + "/" + limit + " Bilder"),
-                this.width / 2, 18, 0xFFAAAAAA);
+                this.width / 2, 27, 0xFFAAAAAA);
         if (count == 0) {
             e.centeredText(this.font, Component.literal("Noch keine Bilder hochgeladen"),
                     this.width / 2, 70, 0xFFAAAAAA);
