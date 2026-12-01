@@ -47,6 +47,7 @@ public class DiawarsClient implements ClientModInitializer {
 	 * parsed and opened on the next client tick, see {@link PlaytimeScreen}.
 	 */
 	private static volatile String pendingPlaytimeDialogJson;
+	private static int playtimeRefreshIn;
 
 	/**
 	 * JSON of the latest {@code diawars:screenshot} request; handled on the
@@ -68,6 +69,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(ImageCheckPayload.TYPE, ImageCheckPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ReportSubmitPayload.TYPE, ReportSubmitPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(WhitelistRequestPayload.TYPE, WhitelistRequestPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(PlaytimeRequestPayload.TYPE, PlaytimeRequestPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(MenuFetchPayload.TYPE, MenuFetchPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(MenuActionPayload.TYPE, MenuActionPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
@@ -265,11 +267,29 @@ public class DiawarsClient implements ClientModInitializer {
 			String pendingPlaytimeDialog = pendingPlaytimeDialogJson;
 			if (pendingPlaytimeDialog != null) {
 				pendingPlaytimeDialogJson = null;
-				PlaytimeScreen playtimeScreen = PlaytimeScreen.parseOrNull(pendingPlaytimeDialog);
-				if (playtimeScreen != null) {
-					if (client.gui.screen() instanceof MenuBaseScreen menu) playtimeScreen.setParent(menu);
-					client.gui.setScreen(playtimeScreen);
+				if (client.gui.screen() instanceof PlaytimeScreen playtimeScreen) {
+					playtimeScreen.update(pendingPlaytimeDialog);
+				} else {
+					PlaytimeScreen playtimeScreen = PlaytimeScreen.parseOrNull(pendingPlaytimeDialog);
+					if (playtimeScreen != null) {
+						if (client.gui.screen() instanceof MenuBaseScreen menu) playtimeScreen.setParent(menu);
+						client.gui.setScreen(playtimeScreen);
+					}
 				}
+			}
+			if (client.gui.screen() instanceof PlaytimeScreen) {
+				if (ServerHandshake.isActive()) {
+					playtimeRefreshIn--;
+					if (playtimeRefreshIn <= 0) {
+						try {
+							ClientPlayNetworking.send(new PlaytimeRequestPayload());
+						} catch (Exception ignored) {
+						}
+						playtimeRefreshIn = 20;
+					}
+				}
+			} else {
+				playtimeRefreshIn = 0;
 			}
 			String pendingScreenshot = pendingScreenshotJson;
 			if (pendingScreenshot != null) {

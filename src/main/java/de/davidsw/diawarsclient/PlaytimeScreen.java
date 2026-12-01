@@ -13,33 +13,50 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Read-only playtime stats dialog opened by the server ({@code diawars:playtime_dialog}).
+ * Playtime stats dialog opened by the server ({@code diawars:playtime_dialog}).
+ * Shows overview, world totals and individual session details with world shares.
  */
 public class PlaytimeScreen extends Screen {
     private static final Gson GSON = new Gson();
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
             .withZone(ZoneId.systemDefault());
 
-    private final String playerName;
-    private final long totalMs;
-    private final long mainMs;
-    private final long lobbyMs;
-    private final long eventMs;
-    private final Long currentMs;
-    private final long longestMs;
-    private final String currentWorld;
-    private final String currentCategory;
-    private final Long lastStartedAt;
+    private enum View { OVERVIEW, WORLDS, SESSIONS, SESSION_DETAIL }
+
+    private String playerName;
+    private long totalMs;
+    private final Map<String, Long> categories = new LinkedHashMap<>();
+    private final Map<String, Long> modes = new LinkedHashMap<>();
+    private final List<WorldTotal> worlds = new ArrayList<>();
+    private final List<SessionEntry> sessions = new ArrayList<>();
+    private Long currentMs;
+    private long longestMs;
+    private String currentWorld;
+    private String currentCategory;
+    private String currentMode;
+    private Long lastStartedAt;
+    private Long lastDurationMs;
+
+    private View view = View.OVERVIEW;
+    private SessionEntry selectedSession;
+    private int page;
+    private List<Button> tabButtons = List.of();
+    private Button prevButton;
+    private Button nextButton;
+    private Button backButton;
     private Screen parent;
 
-    public void setParent(Screen parent) {
-        this.parent = parent;
-    }
-    private final Long lastDurationMs;
-    private final List<long[]> recent; // [startedAt, durationMs]
+    public void setParent(Screen parent) { this.parent = parent; }
+
+    private record WorldTotal(String world, String category, String mode, long totalMs) {}
+    private record Segment(String world, String category, String mode, long startedAt, long endedAt, long durationMs) {}
+    private record SessionEntry(long startedAt, long endedAt, long durationMs, boolean active, List<Segment> segments) {}
 
     public static PlaytimeScreen parseOrNull(String json) {
         if (json == null || json.isBlank()) return null;
@@ -48,15 +65,57 @@ public class PlaytimeScreen extends Screen {
             if (doc == null) return null;
             String name = stringOr(doc, "name", "?");
             long totalMs = longOr(doc, "totalMs", 0L);
-            JsonObject categories = objOrNull(doc, "categories");
-            long mainMs = categories == null ? 0L : longOr(categories, "MAIN", 0L);
-            long lobbyMs = categories == null ? 0L : longOr(categories, "LOBBY", 0L);
-            long eventMs = categories == null ? 0L : longOr(categories, "EVENT", 0L);
-            Long currentMs = doc.has("currentMs") && !doc.get("currentMs").isJsonNull()
-                    ? doc.get("currentMs").getAsLong() : null;
+
+            Map<String, Long> categories = new LinkedHashMap<>();
+            JsonObject cats = objOrNull(doc, "categories");
+            if (cats != null) {
+                for (String key : cats.keySet()) categories.put(key, longOr(cats, key, 0L));
+            }
+            Map<String, Long> modes = new LinkedHashMap<>();
+            JsonObject modesObj = objOrNull(doc, "modes");
+            if (modesObj != null) {
+                for (String key : modesObj.keySet()) modes.put(key, longOr(modesObj, key, 0L));
+            }
+
+            List<WorldTotal> worlds = new ArrayList<>();
+            JsonArray worldsArr = arrOrNull(doc, "worlds");
+            if (worldsArr != null) {
+                for (JsonElement el : worldsArr) {
+                    if (!el.isJsonObject()) continue;
+                    JsonObject w = el.getAsJsonObject();
+                    worlds.add(new WorldTotal(stringOr(w, "world", "?"), stringOr(w, "category", "MAIN"),
+                            stringOr(w, "mode", "PLAYING"), longOr(w, "totalMs", 0L)));
+                }
+            }
+
+            List<SessionEntry> sessions = new ArrayList<>();
+            JsonArray sessionsArr = arrOrNull(doc, "sessions");
+            if (sessionsArr == null) sessionsArr = arrOrNull(doc, "recent"); // old clients/payloads
+            if (sessionsArr != null) {
+                for (JsonElement el : sessionsArr) {
+                    if (!el.isJsonObject()) continue;
+                    JsonObject s = el.getAsJsonObject();
+                    List<Segment> segments = new ArrayList<>();
+                    JsonArray segArr = arrOrNull(s, "segments");
+                    if (segArr != null) {
+                        for (JsonElement se : segArr) {
+                            if (!se.isJsonObject()) continue;
+                            JsonObject seg = se.getAsJsonObject();
+                            segments.add(new Segment(stringOr(seg, "world", "?"), stringOr(seg, "category", "MAIN"),
+                                    stringOr(seg, "mode", "PLAYING"), longOr(seg, "startedAt", 0L),
+                                    longOr(seg, "endedAt", 0L), longOr(seg, "durationMs", 0L)));
+                        }
+                    }
+                    sessions.add(new SessionEntry(longOr(s, "startedAt", 0L), longOr(s, "endedAt", 0L),
+                            longOr(s, "durationMs", 0L), s.has("active") && s.get("active").getAsBoolean(), segments));
+                }
+            }
+
+            Long currentMs = doc.has("currentMs") && !doc.get("currentMs").isJsonNull() ? doc.get("currentMs").getAsLong() : null;
             long longestMs = longOr(doc, "longestMs", 0L);
             String currentWorld = stringOr(doc, "currentWorld", null);
             String currentCategory = stringOr(doc, "currentCategory", null);
+            String currentMode = stringOr(doc, "currentMode", null);
             Long lastStartedAt = null;
             Long lastDurationMs = null;
             JsonObject last = objOrNull(doc, "last");
@@ -64,45 +123,173 @@ public class PlaytimeScreen extends Screen {
                 lastStartedAt = longOr(last, "startedAt", 0L);
                 lastDurationMs = longOr(last, "durationMs", 0L);
             }
-            List<long[]> recent = new ArrayList<>();
-            JsonArray recentArr = arrOrNull(doc, "recent");
-            if (recentArr != null) {
-                for (JsonElement el : recentArr) {
-                    if (!el.isJsonObject()) continue;
-                    JsonObject r = el.getAsJsonObject();
-                    recent.add(new long[]{longOr(r, "startedAt", 0L), longOr(r, "durationMs", 0L)});
-                }
-            }
-            return new PlaytimeScreen(name, totalMs, mainMs, lobbyMs, eventMs, currentMs, longestMs,
-                    currentWorld, currentCategory, lastStartedAt, lastDurationMs, recent);
+            return new PlaytimeScreen(name, totalMs, categories, modes, worlds, sessions, currentMs, longestMs,
+                    currentWorld, currentCategory, currentMode, lastStartedAt, lastDurationMs);
         } catch (Exception e) {
             return null;
         }
     }
 
-    private PlaytimeScreen(String playerName, long totalMs, long mainMs, long lobbyMs, long eventMs,
-                           Long currentMs, long longestMs, String currentWorld, String currentCategory,
-                           Long lastStartedAt, Long lastDurationMs, List<long[]> recent) {
+    private PlaytimeScreen(String playerName, long totalMs, Map<String, Long> categories, Map<String, Long> modes,
+                           List<WorldTotal> worlds, List<SessionEntry> sessions, Long currentMs, long longestMs,
+                           String currentWorld, String currentCategory, String currentMode,
+                           Long lastStartedAt, Long lastDurationMs) {
         super(Component.literal("Spielzeit"));
+        applyData(playerName, totalMs, categories, modes, worlds, sessions, currentMs, longestMs,
+                currentWorld, currentCategory, currentMode, lastStartedAt, lastDurationMs);
+    }
+
+    public boolean update(String json) {
+        PlaytimeScreen parsed = parseOrNull(json);
+        if (parsed == null) return false;
+        long selectedStartedAt = this.selectedSession != null ? this.selectedSession.startedAt() : Long.MIN_VALUE;
+        applyData(parsed.playerName, parsed.totalMs, parsed.categories, parsed.modes, parsed.worlds, parsed.sessions,
+                parsed.currentMs, parsed.longestMs, parsed.currentWorld, parsed.currentCategory, parsed.currentMode,
+                parsed.lastStartedAt, parsed.lastDurationMs);
+        if (this.selectedSession != null) {
+            this.selectedSession = null;
+            for (SessionEntry s : this.sessions) {
+                if (s.startedAt() == selectedStartedAt) {
+                    this.selectedSession = s;
+                    break;
+                }
+            }
+            if (this.selectedSession == null && this.view == View.SESSION_DETAIL) {
+                this.view = View.SESSIONS;
+            }
+        }
+        if (this.minecraft != null) {
+            this.init();
+        }
+        return true;
+    }
+
+    private void applyData(String playerName, long totalMs, Map<String, Long> categories, Map<String, Long> modes,
+                           List<WorldTotal> worlds, List<SessionEntry> sessions, Long currentMs, long longestMs,
+                           String currentWorld, String currentCategory, String currentMode,
+                           Long lastStartedAt, Long lastDurationMs) {
         this.playerName = playerName;
         this.totalMs = totalMs;
-        this.mainMs = mainMs;
-        this.lobbyMs = lobbyMs;
-        this.eventMs = eventMs;
+        this.categories.clear();
+        this.categories.putAll(categories);
+        this.modes.clear();
+        this.modes.putAll(modes);
+        this.worlds.clear();
+        this.worlds.addAll(worlds);
+        this.sessions.clear();
+        this.sessions.addAll(sessions);
         this.currentMs = currentMs;
         this.longestMs = longestMs;
         this.currentWorld = currentWorld;
         this.currentCategory = currentCategory;
+        this.currentMode = currentMode;
         this.lastStartedAt = lastStartedAt;
         this.lastDurationMs = lastDurationMs;
-        this.recent = recent;
     }
 
     @Override
     protected void init() {
-        int buttonWidth = 120;
+        this.clearWidgets();
+        int tabY = 30;
+        int[] widths = new int[]{90, 90, 90};
+        String[] labels = new String[]{"Übersicht", "Welten", "Sitzungen"};
+        View[] views = new View[]{View.OVERVIEW, View.WORLDS, View.SESSIONS};
+        int totalW = widths[0] + widths[1] + widths[2] + 8;
+        int x = (this.width - totalW) / 2;
+        List<Button> tabs = new ArrayList<>();
+        for (int i = 0; i < labels.length; i++) {
+            final View target = views[i];
+            Button b = Button.builder(Component.literal(labels[i]), btn -> {
+                this.view = target;
+                this.selectedSession = null;
+                this.page = 0;
+                this.init();
+            }).bounds(x, tabY, widths[i], 20).build();
+            b.active = !(this.view == target || (this.view == View.SESSION_DETAIL && target == View.SESSIONS));
+            this.addRenderableWidget(b);
+            tabs.add(b);
+            x += widths[i] + 4;
+        }
+        this.tabButtons = tabs;
+
+        int bottomY = this.height - 28;
+        boolean showPaging = this.view == View.SESSIONS || this.view == View.WORLDS
+                || (this.view == View.SESSION_DETAIL && selectedSession != null && !selectedSession.segments().isEmpty());
+        int closeW = 80;
+        int closeX;
+        if (this.view == View.SESSION_DETAIL) {
+            this.backButton = this.addRenderableWidget(Button.builder(Component.literal("Zurück"), b -> {
+                this.view = View.SESSIONS;
+                this.selectedSession = null;
+                this.page = 0;
+                this.init();
+            }).bounds(this.width / 2 - 130, bottomY, 80, 20).build());
+            closeX = this.width / 2 + 50;
+        } else {
+            closeX = showPaging ? this.width / 2 + 55 : this.width / 2 - closeW / 2;
+        }
+        int prevX = this.view == View.SESSION_DETAIL ? this.width / 2 - 45 : this.width / 2 - 70;
+        int nextX = this.view == View.SESSION_DETAIL ? this.width / 2 + 25 : this.width / 2 + 20;
+        this.prevButton = this.addRenderableWidget(Button.builder(Component.literal("<"), b -> {
+            if (this.page > 0) { this.page--; this.init(); }
+        }).bounds(prevX, bottomY, 20, 20).build());
+        this.nextButton = this.addRenderableWidget(Button.builder(Component.literal(">"), b -> {
+            int maxPage = maxPage();
+            if (this.page < maxPage) { this.page++; this.init(); }
+        }).bounds(nextX, bottomY, 20, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("Schließen"), b -> this.onClose())
-                .bounds((this.width - buttonWidth) / 2, this.height - 30, buttonWidth, 20).build());
+                .bounds(closeX, bottomY, closeW, 20).build());
+
+        updatePagingButtons();
+        buildSessionButtons();
+    }
+
+    private void buildSessionButtons() {
+        if (this.view != View.SESSIONS) return;
+        int perPage = sessionsPerPage();
+        int start = this.page * perPage;
+        int end = Math.min(sessions.size(), start + perPage);
+        int y = 68;
+        int buttonWidth = Math.min(360, this.width - 40);
+        int bx = (this.width - buttonWidth) / 2;
+        for (int i = start; i < end; i++) {
+            SessionEntry entry = sessions.get(i);
+            String label = DATE.format(Instant.ofEpochMilli(entry.startedAt())) + " - " + formatDuration(entry.durationMs())
+                    + (entry.active() ? " (aktiv)" : "");
+            label = trimToWidth(label, buttonWidth - 12);
+            Button b = Button.builder(Component.literal(label), btn -> {
+                this.selectedSession = entry;
+                this.view = View.SESSION_DETAIL;
+                this.page = 0;
+                this.init();
+            }).bounds(bx, y, buttonWidth, 20).build();
+            this.addRenderableWidget(b);
+            y += 24;
+        }
+    }
+
+    private int sessionsPerPage() {
+        return Math.max(1, (this.height - 110) / 24);
+    }
+
+    private int maxPage() {
+        if (this.view == View.SESSIONS) return Math.max(0, (sessions.size() - 1) / sessionsPerPage());
+        if (this.view == View.WORLDS) return Math.max(0, (aggregatedWorldRows().size() - 1) / worldRowsPerPage());
+        if (this.view == View.SESSION_DETAIL && selectedSession != null) return Math.max(0, (selectedSession.segments().size() - 1) / detailRowsPerPage());
+        return 0;
+    }
+
+    private int worldRowsPerPage() { return Math.max(1, (this.height - 120) / 12); }
+    private int detailRowsPerPage() { return Math.max(1, (this.height - 145) / 12); }
+
+    private void updatePagingButtons() {
+        int max = maxPage();
+        boolean showPaging = this.view == View.SESSIONS || this.view == View.WORLDS
+                || (this.view == View.SESSION_DETAIL && selectedSession != null && !selectedSession.segments().isEmpty());
+        this.prevButton.visible = showPaging;
+        this.nextButton.visible = showPaging;
+        this.prevButton.active = showPaging && this.page > 0;
+        this.nextButton.active = showPaging && this.page < max;
     }
 
     @Override
@@ -118,44 +305,145 @@ public class PlaytimeScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
         int center = this.width / 2;
-        int y = 18;
-        extractor.centeredText(this.font, Component.literal("Spielzeit: " + playerName), center, y, 0xFFFFFFFF);
-        y += 18;
+        extractor.centeredText(this.font, Component.literal("Spielzeit: " + playerName), center, 12, 0xFFFFFFFF);
 
+        switch (this.view) {
+            case OVERVIEW -> renderOverview(extractor, center);
+            case WORLDS -> renderWorlds(extractor, center);
+            case SESSIONS -> renderSessionsHeader(extractor, center);
+            case SESSION_DETAIL -> renderSessionDetail(extractor, center);
+        }
+
+        int max = maxPage();
+        boolean showPaging = prevButton.visible;
+        if (showPaging) {
+            int pageMid = this.view == View.SESSION_DETAIL ? center : center - 15;
+            extractor.centeredText(this.font, Component.literal((page + 1) + "/" + (max + 1)), pageMid, this.height - 22, 0xFFAAAAAA);
+        }
+    }
+
+    private void renderOverview(GuiGraphicsExtractor extractor, int center) {
         int left = Math.max(20, center - 170);
-        int right = Math.min(this.width - 20, center + 170);
+        int y = 58;
         int labelColor = 0xFFAAAAAA;
         int valueColor = 0xFFFFFFFF;
-
         y = line(extractor, left, y, "Gesamt", formatDuration(totalMs), labelColor, valueColor);
-        y = line(extractor, left, y, "  Hauptwelt", formatDuration(mainMs), labelColor, valueColor);
-        y = line(extractor, left, y, "  Lobby", formatDuration(lobbyMs), labelColor, valueColor);
-        y = line(extractor, left, y, "  Event-Welt", formatDuration(eventMs), labelColor, valueColor);
+        y = line(extractor, left, y, "  Spielen", formatDuration(modes.getOrDefault("PLAYING", 0L)), labelColor, valueColor);
+        y = line(extractor, left, y, "  Bauen", formatDuration(modes.getOrDefault("BUILDING", 0L)), labelColor, valueColor);
+        y += 2;
+        y = line(extractor, left, y, "Hauptwelt", formatDuration(categories.getOrDefault("MAIN", 0L)), labelColor, valueColor);
+        y = line(extractor, left, y, "Lobby", formatDuration(categories.getOrDefault("LOBBY", 0L)), labelColor, valueColor);
+        y = line(extractor, left, y, "Event-Welt", formatDuration(categories.getOrDefault("EVENT", 0L)), labelColor, valueColor);
         y += 4;
         y = line(extractor, left, y, "Aktuelle Sitzung", currentMs == null ? "offline" : formatDuration(currentMs), labelColor, valueColor);
         if (lastDurationMs != null) {
-            String lastText = formatDuration(lastDurationMs)
-                    + (lastStartedAt != null ? " (" + DATE.format(Instant.ofEpochMilli(lastStartedAt)) + ")" : "");
+            String lastText = formatDuration(lastDurationMs) + (lastStartedAt != null ? " (" + DATE.format(Instant.ofEpochMilli(lastStartedAt)) + ")" : "");
             y = line(extractor, left, y, "Letzte Sitzung", lastText, labelColor, valueColor);
         } else if (currentMs == null) {
             y = line(extractor, left, y, "Letzte Sitzung", "keine", labelColor, valueColor);
         }
         y = line(extractor, left, y, "Längste Sitzung", longestMs > 0 ? formatDuration(longestMs) : "keine", labelColor, valueColor);
         if (currentWorld != null) {
-            String cat = categoryLabel(currentCategory);
-            y = line(extractor, left, y, "Aktuelle Welt", currentWorld + (cat.isEmpty() ? "" : " (" + cat + ")"), labelColor, valueColor);
+            String detail = categoryLabel(currentCategory);
+            if (currentMode != null) detail = detail.isEmpty() ? modeLabel(currentMode) : detail + ", " + modeLabel(currentMode);
+            line(extractor, left, y, "Aktuelle Welt", currentWorld + (detail.isEmpty() ? "" : " (" + detail + ")"), labelColor, valueColor);
         }
+    }
 
-        if (!recent.isEmpty()) {
-            y += 8;
-            extractor.text(this.font, Component.literal("Letzte Sitzungen:"), left, y, 0xFFFFAA00);
+    private record WorldRow(String world, String category, long playingMs, long buildingMs) {
+        long total() { return playingMs + buildingMs; }
+    }
+
+    private List<WorldRow> aggregatedWorldRows() {
+        Map<String, WorldRow> byWorld = new LinkedHashMap<>();
+        for (WorldTotal wt : worlds) {
+            WorldRow prev = byWorld.get(wt.world());
+            long playing = (prev == null ? 0L : prev.playingMs()) + ("BUILDING".equals(wt.mode()) ? 0L : wt.totalMs());
+            long building = (prev == null ? 0L : prev.buildingMs()) + ("BUILDING".equals(wt.mode()) ? wt.totalMs() : 0L);
+            String category = prev == null ? wt.category() : prev.category();
+            byWorld.put(wt.world(), new WorldRow(wt.world(), category, playing, building));
+        }
+        List<WorldRow> rows = new ArrayList<>(byWorld.values());
+        rows.sort(Comparator.comparingLong(WorldRow::total).reversed());
+        return rows;
+    }
+
+    private void renderWorlds(GuiGraphicsExtractor extractor, int center) {
+        List<WorldRow> rows = aggregatedWorldRows();
+        int left = Math.max(20, center - 190);
+        int y = 58;
+        if (rows.isEmpty()) {
+            extractor.text(this.font, Component.literal("Keine Weltdaten vorhanden."), left, y, 0xFFAAAAAA);
+            return;
+        }
+        extractor.text(this.font, Component.literal("Welt"), left, y, 0xFFFFAA00);
+        extractor.text(this.font, Component.literal("Spielen"), left + 170, y, 0xFFFFAA00);
+        extractor.text(this.font, Component.literal("Bauen"), left + 250, y, 0xFFFFAA00);
+        y += 14;
+        int perPage = worldRowsPerPage();
+        int start = page * perPage;
+        int end = Math.min(rows.size(), start + perPage);
+        for (int i = start; i < end; i++) {
+            WorldRow row = rows.get(i);
+            String name = trimToWidth(row.world() + " (" + categoryLabel(row.category()) + ")", 160);
+            extractor.text(this.font, Component.literal(name), left, y, 0xFFFFFFFF);
+            extractor.text(this.font, Component.literal(formatDuration(row.playingMs())), left + 170, y, 0xFFDDDDDD);
+            extractor.text(this.font, Component.literal(formatDuration(row.buildingMs())), left + 250, y, 0xFFDDDDDD);
             y += 12;
-            for (long[] r : recent) {
-                if (y > this.height - 45) break;
-                String text = DATE.format(Instant.ofEpochMilli(r[0])) + " - " + formatDuration(r[1]);
-                extractor.text(this.font, Component.literal(text), left + 8, y, 0xFFDDDDDD);
-                y += 10;
-            }
+        }
+    }
+
+    private void renderSessionsHeader(GuiGraphicsExtractor extractor, int center) {
+        if (sessions.isEmpty()) {
+            extractor.centeredText(this.font, Component.literal("Keine Sitzungen vorhanden."), center, 70, 0xFFAAAAAA);
+        } else {
+            extractor.centeredText(this.font, Component.literal("Wähle eine Sitzung für Details"), center, 54, 0xFFAAAAAA);
+        }
+    }
+
+    private void renderSessionDetail(GuiGraphicsExtractor extractor, int center) {
+        if (selectedSession == null) return;
+        int left = Math.max(20, center - 190);
+        int y = 58;
+        extractor.text(this.font, Component.literal("Start: " + DATE.format(Instant.ofEpochMilli(selectedSession.startedAt()))), left, y, 0xFFFFFFFF);
+        y += 12;
+        extractor.text(this.font, Component.literal("Dauer: " + formatDuration(selectedSession.durationMs()) + (selectedSession.active() ? " (aktiv)" : "")), left, y, 0xFFDDDDDD);
+        y += 16;
+        extractor.text(this.font, Component.literal("Weltanteile:"), left, y, 0xFFFFAA00);
+        y += 14;
+        List<Segment> segs = selectedSession.segments();
+        if (segs.isEmpty()) {
+            extractor.text(this.font, Component.literal("Keine Segmentdaten vorhanden."), left, y, 0xFFAAAAAA);
+            return;
+        }
+        // Aggregate by world+mode for share view
+        Map<String, Long> shares = new LinkedHashMap<>();
+        Map<String, String> shareCategory = new LinkedHashMap<>();
+        Map<String, String> shareMode = new LinkedHashMap<>();
+        for (Segment seg : segs) {
+            String key = seg.world() + "\u0000" + seg.mode();
+            shares.put(key, shares.getOrDefault(key, 0L) + seg.durationMs());
+            shareCategory.put(key, seg.category());
+            shareMode.put(key, seg.mode());
+        }
+        List<Map.Entry<String, Long>> shareList = new ArrayList<>(shares.entrySet());
+        shareList.sort(Map.Entry.<String, Long>comparingByValue().reversed());
+        long total = shareList.stream().mapToLong(Map.Entry::getValue).sum();
+        int perPage = detailRowsPerPage();
+        int start = page * perPage;
+        int end = Math.min(shareList.size(), start + perPage);
+        for (int i = start; i < end; i++) {
+            Map.Entry<String, Long> e = shareList.get(i);
+            String[] parts = e.getKey().split("\u0000", 2);
+            String world = parts[0];
+            String mode = shareMode.getOrDefault(e.getKey(), parts.length > 1 ? parts[1] : "PLAYING");
+            String cat = shareCategory.getOrDefault(e.getKey(), "MAIN");
+            long ms = e.getValue();
+            int pct = total <= 0 ? 0 : (int) Math.round(ms * 100.0 / total);
+            String text = trimToWidth(world + " (" + categoryLabel(cat) + ", " + modeLabel(mode) + ")", 190)
+                    + " - " + formatDuration(ms) + " (" + pct + "%)";
+            extractor.text(this.font, Component.literal(text), left, y, 0xFFDDDDDD);
+            y += 12;
         }
     }
 
@@ -164,6 +452,11 @@ public class PlaytimeScreen extends Screen {
         int labelWidth = this.font.width(label + ": ");
         extractor.text(this.font, Component.literal(value), x + labelWidth, y, valueColor);
         return y + 11;
+    }
+
+    private String trimToWidth(String text, int maxWidth) {
+        if (this.font.width(text) <= maxWidth) return text;
+        return this.font.plainSubstrByWidth(text, Math.max(0, maxWidth - this.font.width("…"))) + "…";
     }
 
     private static String formatDuration(long millis) {
@@ -192,25 +485,34 @@ public class PlaytimeScreen extends Screen {
         };
     }
 
+    private static String modeLabel(String raw) {
+        if (raw == null) return "";
+        return switch (raw) {
+            case "BUILDING" -> "Bauen";
+            case "PLAYING" -> "Spielen";
+            default -> raw;
+        };
+    }
+
     private static String stringOr(JsonObject doc, String key, String fallback) {
-        if (doc.has(key) && doc.get(key).isJsonPrimitive()) return doc.get(key).getAsString();
+        if (doc != null && doc.has(key) && doc.get(key).isJsonPrimitive()) return doc.get(key).getAsString();
         return fallback;
     }
 
     private static long longOr(JsonObject doc, String key, long fallback) {
-        if (doc.has(key) && doc.get(key).isJsonPrimitive() && doc.get(key).getAsJsonPrimitive().isNumber()) {
+        if (doc != null && doc.has(key) && doc.get(key).isJsonPrimitive() && doc.get(key).getAsJsonPrimitive().isNumber()) {
             return doc.get(key).getAsLong();
         }
         return fallback;
     }
 
     private static JsonObject objOrNull(JsonObject doc, String key) {
-        if (doc.has(key) && doc.get(key).isJsonObject()) return doc.getAsJsonObject(key);
+        if (doc != null && doc.has(key) && doc.get(key).isJsonObject()) return doc.getAsJsonObject(key);
         return null;
     }
 
     private static JsonArray arrOrNull(JsonObject doc, String key) {
-        if (doc.has(key) && doc.get(key).isJsonArray()) return doc.getAsJsonArray(key);
+        if (doc != null && doc.has(key) && doc.get(key).isJsonArray()) return doc.getAsJsonArray(key);
         return null;
     }
 
