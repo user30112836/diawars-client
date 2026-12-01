@@ -58,7 +58,7 @@ public final class ImageUploader {
     public static final String FOLDER_NAME = "diawars-images";
 
     private static final String[] EXTENSIONS = {"png", "jpg", "jpeg", "gif", "bmp"};
-    private static final Pattern NAME_PATTERN = Pattern.compile("[A-Za-z0-9 ._()-]{1,32}");
+    private static final Pattern NAME_PATTERN = Pattern.compile("[A-Za-z0-9 ._-]{1,32}");
     private static final Gson GSON = new Gson();
 
     private static final Deque<String> QUEUE = new ArrayDeque<>();
@@ -349,12 +349,12 @@ public final class ImageUploader {
 
     private static boolean isNameChar(char c) {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-                || c == '.' || c == '_' || c == '-' || c == '(' || c == ')' || c == ' ';
+                || c == '.' || c == '_' || c == '-' || c == ' ';
     }
 
     /**
      * Returns the sanitized upload name, or null when invalid.
-     * Mirrors the server rules: letters, digits, {@code . _ - ( )} and spaces,
+     * Mirrors the server rules: letters, digits, {@code . _ -} and spaces,
      * max 32 chars, and {@code all} is reserved.
      */
     public static String sanitize(String raw) {
@@ -439,7 +439,7 @@ public final class ImageUploader {
         }
         String base = sanitize(baseName);
         if (base == null) {
-            throw new IllegalArgumentException("Ungültiger Name! Erlaubt: Buchstaben, Zahlen, . _ - ( ) und Leerzeichen (max. 32 Zeichen, nicht \"all\").");
+            throw new IllegalArgumentException("Ungültiger Name! Erlaubt: Buchstaben, Zahlen, . _ - und Leerzeichen (max. 32 Zeichen, nicht \"all\").");
         }
         if (whole == null || whole.width() < 1 || whole.height() < 1
                 || whole.width() % cols != 0 || whole.height() % rows != 0
@@ -941,7 +941,7 @@ public final class ImageUploader {
     public static String resolveName(File file, String wantedName) {
         String name = wantedName == null || wantedName.isBlank() ? deriveName(file) : sanitize(wantedName);
         if (name == null) {
-            throw new IllegalArgumentException("Ungültiger Name! Erlaubt: Buchstaben, Zahlen, . _ - ( ) und Leerzeichen (max. 32 Zeichen, nicht \"all\").");
+            throw new IllegalArgumentException("Ungültiger Name! Erlaubt: Buchstaben, Zahlen, . _ - und Leerzeichen (max. 32 Zeichen, nicht \"all\").");
         }
         return name;
     }
