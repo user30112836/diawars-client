@@ -13,16 +13,17 @@ import net.minecraft.resources.Identifier;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Gallery image list: scrollable, with real thumbnail previews on the rows. */
+/** Gallery table: preview | name | give map | view large, with page navigation. */
 public class MenuImageScreen extends MenuBaseScreen {
-    private record PreviewRow(String file, int x, int y, int width, int height) {}
+    private record ImageRow(String file, int mapId, int x, int y, int width, int height,
+                            int nameX, int nameW, int giveX, int viewX, int buttonY) {}
 
     private int page = 0;
     private JsonObject lastData;
     private int refetchIn = 40;
     private int scrollOffset = 0;
     private int maxScroll = 0;
-    private final List<PreviewRow> previewRows = new ArrayList<>();
+    private final List<ImageRow> rows = new ArrayList<>();
 
     public MenuImageScreen(Screen parent) { super("Bilder", parent); }
 
@@ -30,7 +31,7 @@ public class MenuImageScreen extends MenuBaseScreen {
     protected void init() {
         this.clearWidgets();
         this.clearIcons();
-        this.previewRows.clear();
+        this.rows.clear();
         MenuCache.fetch("image", String.valueOf(page));
         render(MenuCache.get("image", String.valueOf(page)));
     }
@@ -46,7 +47,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             lastData = d;
             this.clearWidgets();
             this.clearIcons();
-            this.previewRows.clear();
+            this.rows.clear();
             render(d);
         }
     }
@@ -61,7 +62,7 @@ public class MenuImageScreen extends MenuBaseScreen {
                 if (d != null) {
                     this.clearWidgets();
                     this.clearIcons();
-                    this.previewRows.clear();
+                    this.rows.clear();
                     render(d);
                 }
             }
@@ -77,51 +78,73 @@ public class MenuImageScreen extends MenuBaseScreen {
         int totalPages = getInt(data, "totalPages", 1);
         JsonArray items = data.has("items") && data.get("items").isJsonArray()
                 ? data.getAsJsonArray("items") : new JsonArray();
-        int btnW = Math.min(280, this.width - margin * 2);
-        int x = (this.width - btnW) / 2;
 
-        int y = 32;
+        int tableW = Math.min(420, this.width - margin * 2);
+        int x = (this.width - tableW) / 2;
+        int btnW = Math.min(62, Math.max(44, tableW / 6));
+        int gap = 6;
+        int viewX = x + tableW - btnW - 4;
+        int giveX = viewX - btnW - gap;
+        int nameX = x + 48;
+        int nameW = Math.max(20, giveX - nameX - 8);
+
         addIconButton(Button.builder(Component.literal("Bild hochladen"), b -> {
             JsonObject o = new JsonObject();
             o.addProperty("menu", "image");
             o.addProperty("action", "upload");
             MenuCache.action(o);
-        }).bounds(x, y, btnW, 20).build(), "map");
-        y += 30;
+        }).bounds(x, 30, Math.min(160, tableW), 20).build(), "map");
 
-        List<String> files = new ArrayList<>();
-        for (JsonElement el : items) if (el.isJsonPrimitive()) files.add(el.getAsString());
+        List<String[]> entries = new ArrayList<>(); // {file, mapId}
+        for (JsonElement el : items) {
+            if (!el.isJsonObject()) continue;
+            JsonObject obj = el.getAsJsonObject();
+            if (!obj.has("file") || !obj.get("file").isJsonPrimitive()) continue;
+            entries.add(new String[]{
+                    obj.get("file").getAsString(),
+                    String.valueOf(getInt(obj, "mapId", -1)),
+            });
+        }
 
-        int top = y;
+        int top = 62;
         int bottom = this.height - 66;
         int viewH = Math.max(20, bottom - top);
-        int contentH = files.isEmpty() ? 0 : files.size() * 48 - 4;
+        int contentH = entries.isEmpty() ? 0 : entries.size() * 50 - 4;
         maxScroll = Math.max(0, contentH - viewH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
 
-        for (int i = 0; i < files.size(); i++) {
-            int drawY = top + i * 48 - scrollOffset;
-            if (drawY + 44 < top || drawY > bottom) continue;
-            String file = files.get(i);
-            Button btn = Button.builder(Component.literal(""), b -> {
+        for (int i = 0; i < entries.size(); i++) {
+            int y = top + i * 50 - scrollOffset;
+            if (y + 46 < top || y > bottom) continue;
+            String file = entries.get(i)[0];
+            int parsedMapId;
+            try { parsedMapId = Integer.parseInt(entries.get(i)[1]); } catch (Exception e) { parsedMapId = -1; }
+            final int mapId = parsedMapId;
+            int buttonY = y + (46 - 20) / 2;
+
+            Button give = Button.builder(Component.literal("Karte"), b -> {
                 JsonObject o = new JsonObject();
                 o.addProperty("menu", "image");
                 o.addProperty("action", "get");
                 o.addProperty("file", file);
                 MenuCache.action(o);
-            }).bounds(x, drawY, btnW, 44).build();
-            this.addRenderableWidget(btn);
-            previewRows.add(new PreviewRow(file, x, drawY, btnW, 44));
+            }).bounds(giveX, buttonY, btnW, 20).build();
+            Button view = Button.builder(Component.literal("Ansehen"), b ->
+                    this.minecraft.gui.setScreen(new MenuImageViewerScreen(file, mapId, this)))
+                    .bounds(viewX, buttonY, btnW, 20).build();
+            this.addRenderableWidget(give);
+            this.addRenderableWidget(view);
+            rows.add(new ImageRow(file, mapId, x, y, tableW, 46, nameX, nameW, giveX, viewX, buttonY));
             MenuPreviewCache.request(this.minecraft, file);
         }
 
         int navY = this.height - 58;
-        int navW = 90; int gap = 8; int nx = (this.width - navW * 2 - gap) / 2;
+        int navW = 90; int navGap = 8; int nx = (this.width - navW * 2 - navGap) / 2;
         Button prev = Button.builder(Component.literal("◄ Zurück"), p -> changePage(-1))
                 .bounds(nx, navY, navW, 20).build();
         prev.active = page > 0;
         Button next = Button.builder(Component.literal("Weiter ►"), p -> changePage(1))
-                .bounds(nx + navW + gap, navY, navW, 20).build();
+                .bounds(nx + navW + navGap, navY, navW, 20).build();
         next.active = page < totalPages - 1;
         this.addRenderableWidget(prev);
         this.addRenderableWidget(next);
@@ -135,25 +158,29 @@ public class MenuImageScreen extends MenuBaseScreen {
         MenuCache.fetch("image", String.valueOf(page));
         this.clearWidgets();
         this.clearIcons();
-        this.previewRows.clear();
+        this.rows.clear();
         render(MenuCache.get("image", String.valueOf(page)));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor e, int mx, int my, float pt) {
+        // Row backgrounds go behind the buttons; previews/names don't overlap them.
+        for (ImageRow row : rows) {
+            e.fill(row.x(), row.y(), row.x() + row.width(), row.y() + row.height(), 0x55FFFFFF);
+        }
         super.extractRenderState(e, mx, my, pt);
-        for (PreviewRow row : previewRows) {
+        for (ImageRow row : rows) {
             Identifier texture = MenuPreviewCache.textureOf(row.file());
             if (texture != null) {
                 e.blit(RenderPipelines.GUI_TEXTURED, texture,
-                        row.x() + 2, row.y() + 2, 0.0F, 0.0F,
+                        row.x() + 3, row.y() + 3, 0.0F, 0.0F,
                         40, 40, 128, 128, 128, 128);
             } else {
-                e.text(this.font, Component.literal("▒▒"), row.x() + 9,
-                        row.y() + (row.height() - this.font.lineHeight) / 2, 0xFF777777);
+                e.fill(row.x() + 3, row.y() + 3, row.x() + 43, row.y() + 43, 0xFF333333);
+                e.centeredText(this.font, Component.literal("?"), row.x() + 23, row.y() + 23, 0xFFAAAAAA);
             }
-            e.text(this.font, Component.literal(cut(row.file(), row.width() - 52)),
-                    row.x() + 46, row.y() + (row.height() - this.font.lineHeight) / 2, 0xFFFFFFFF);
+            e.text(this.font, Component.literal(cut(row.file(), row.nameW())),
+                    row.nameX(), row.y() + (row.height() - this.font.lineHeight) / 2, 0xFFFFFFFF);
         }
         JsonObject data = MenuCache.get("image", String.valueOf(page));
         if (data == null) {
@@ -169,7 +196,7 @@ public class MenuImageScreen extends MenuBaseScreen {
         int count = getInt(data, "count", 0);
         int limit = getInt(data, "limit", 0);
         e.centeredText(this.font, Component.literal("Seite " + (page + 1) + "/" + totalPages + " - " + count + "/" + limit + " Bilder"),
-                this.width / 2, 20, 0xFFAAAAAA);
+                this.width / 2, 18, 0xFFAAAAAA);
         if (count == 0) {
             e.centeredText(this.font, Component.literal("Noch keine Bilder hochgeladen"),
                     this.width / 2, 70, 0xFFAAAAAA);
