@@ -72,6 +72,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(PlaytimeRequestPayload.TYPE, PlaytimeRequestPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(MenuFetchPayload.TYPE, MenuFetchPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(MenuActionPayload.TYPE, MenuActionPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MenuPreviewRequestPayload.TYPE, MenuPreviewRequestPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(HandshakeAckPayload.TYPE, HandshakeAckPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
@@ -84,6 +85,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(ImageCheckOkPayload.TYPE, ImageCheckOkPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(MenuOpenPayload.TYPE, MenuOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(MenuDataPayload.TYPE, MenuDataPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(MenuPreviewDataPayload.TYPE, MenuPreviewDataPayload.CODEC);
 		// Handshake acks confirm the plugin; everything else stays gated and is
 		// dropped while the handshake has not confirmed the plugin (or timed out).
 		ClientPlayNetworking.registerGlobalReceiver(HandshakeAckPayload.TYPE,
@@ -140,6 +142,12 @@ public class DiawarsClient implements ClientModInitializer {
 				(payload, context) -> context.client().execute(() -> {
 					if (ServerHandshake.isActive()) {
 						handleMenuData(payload.json());
+					}
+				}));
+		ClientPlayNetworking.registerGlobalReceiver(MenuPreviewDataPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> {
+					if (ServerHandshake.isActive()) {
+						MenuPreviewCache.handleData(context.client(), payload.json());
 					}
 				}));
 		ClientPlayNetworking.registerGlobalReceiver(ImageDataPayload.TYPE,
@@ -211,6 +219,10 @@ public class DiawarsClient implements ClientModInitializer {
 						&& ClientPlayNetworking.canSend(MenuActionPayload.TYPE)
 						&& Minecraft.getInstance().getConnection() != null
 						&& sendMenuAction(json));
+		MenuPreviewCache.init(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(MenuPreviewRequestPayload.TYPE)
+				&& Minecraft.getInstance().getConnection() != null
+				&& sendMenuPreview(json));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			// Only the state; the probe itself is sent by ServerHandshake.tick()
@@ -226,6 +238,7 @@ public class DiawarsClient implements ClientModInitializer {
 			ImageUploader.clearQueue();
 			ImageDownloader.clearSession(client);
 			MenuCache.clear();
+			MenuPreviewCache.clear(client);
 			pendingMenuOpenJson = null;
 		});
 
@@ -392,6 +405,15 @@ public class DiawarsClient implements ClientModInitializer {
 	private static boolean sendMenuAction(String json) {
 		try {
 			ClientPlayNetworking.send(new MenuActionPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendMenuPreview(String json) {
+		try {
+			ClientPlayNetworking.send(new MenuPreviewRequestPayload(json));
 			return true;
 		} catch (Exception e) {
 			return false;
