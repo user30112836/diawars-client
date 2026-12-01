@@ -15,7 +15,8 @@ import java.util.List;
 
 /** Gallery table: preview | name | give map | view large, with page navigation. */
 public class MenuImageScreen extends MenuBaseScreen {
-    private record ImageRow(String file, int mapId, int x, int y, int width, int height,
+    private record ImageRow(String label, String previewFile, int mapId, boolean group,
+                            String[][] parts, int x, int y, int width, int height,
                             int nameX, int nameW, int giveX, int viewX, int buttonY) {}
 
     private int page = 0;
@@ -78,15 +79,39 @@ public class MenuImageScreen extends MenuBaseScreen {
             MenuCache.action(o);
         }).bounds(x, 38, Math.min(160, tableW), 20).build(), "map");
 
-        List<String[]> entries = new ArrayList<>(); // {file, mapId}
+        List<String[]> entries = new ArrayList<>(); // {label, previewFile, mapId, group, parts...}
         for (JsonElement el : items) {
             if (!el.isJsonObject()) continue;
             JsonObject obj = el.getAsJsonObject();
             if (!obj.has("file") || !obj.get("file").isJsonPrimitive()) continue;
-            entries.add(new String[]{
-                    obj.get("file").getAsString(),
-                    String.valueOf(getInt(obj, "mapId", -1)),
-            });
+            String label = obj.get("file").getAsString();
+            int mapId = getInt(obj, "mapId", -1);
+            boolean group = obj.has("group") && obj.get("group").isJsonPrimitive()
+                    && obj.get("group").getAsBoolean();
+            String[][] parts = new String[0][];
+            if (group && obj.has("parts") && obj.get("parts").isJsonArray()) {
+                List<String[]> list = new ArrayList<>();
+                for (JsonElement pel : obj.getAsJsonArray("parts")) {
+                    if (!pel.isJsonObject()) continue;
+                    JsonObject p = pel.getAsJsonObject();
+                    if (!p.has("file") || !p.get("file").isJsonPrimitive()) continue;
+                    list.add(new String[]{p.get("file").getAsString(),
+                            String.valueOf(getInt(p, "mapId", -1))});
+                }
+                parts = list.toArray(new String[0][]);
+            }
+            String preview = parts.length > 0 ? parts[0][0] : label;
+            List<String> entry = new ArrayList<>();
+            entry.add(label);
+            entry.add(preview);
+            entry.add(String.valueOf(mapId));
+            entry.add(String.valueOf(group));
+            entry.add(String.valueOf(parts.length));
+            for (String[] part : parts) {
+                entry.add(part[0]);
+                entry.add(part[1]);
+            }
+            entries.add(entry.toArray(new String[0]));
         }
 
         int top = 68;
@@ -95,26 +120,42 @@ public class MenuImageScreen extends MenuBaseScreen {
         for (int i = 0; i < entries.size(); i++) {
             int y = top + i * 50;
             if (y + 46 > bottom) break;
-            String file = entries.get(i)[0];
+            String[] entry = entries.get(i);
+            String file = entry[0];
+            String preview = entry[1];
             int parsedMapId;
-            try { parsedMapId = Integer.parseInt(entries.get(i)[1]); } catch (Exception e) { parsedMapId = -1; }
+            try { parsedMapId = Integer.parseInt(entry[2]); } catch (Exception e) { parsedMapId = -1; }
             final int mapId = parsedMapId;
+            boolean group = Boolean.parseBoolean(entry[3]);
+            int partCount;
+            try { partCount = Integer.parseInt(entry[4]); } catch (Exception e) { partCount = 0; }
+            String[][] parts = new String[partCount][];
+            for (int p = 0; p < partCount; p++) {
+                parts[p] = new String[]{entry[5 + p * 2], entry[6 + p * 2]};
+            }
             int buttonY = y + (46 - 20) / 2;
 
             Button give = Button.builder(Component.literal("Bild holen"), b -> {
                 JsonObject o = new JsonObject();
                 o.addProperty("menu", "image");
                 o.addProperty("action", "get");
-                o.addProperty("file", file);
+                if (group) {
+                    JsonArray files = new JsonArray();
+                    for (String[] part : parts) files.add(part[0]);
+                    o.add("files", files);
+                } else {
+                    o.addProperty("file", file);
+                }
                 MenuCache.action(o);
             }).bounds(giveX, buttonY, btnW, 20).build();
             Button view = Button.builder(Component.literal("Ansehen"), b ->
-                    this.minecraft.gui.setScreen(new MenuImageViewerScreen(file, mapId, this)))
+                    this.minecraft.gui.setScreen(new MenuImageViewerScreen(file, mapId, parts, this)))
                     .bounds(viewX, buttonY, btnW, 20).build();
             this.addRenderableWidget(give);
             this.addRenderableWidget(view);
-            rows.add(new ImageRow(file, mapId, x, y, tableW, 46, nameX, nameW, giveX, viewX, buttonY));
-            MenuPreviewCache.request(this.minecraft, file);
+            rows.add(new ImageRow(file, preview, mapId, group, parts,
+                    x, y, tableW, 46, nameX, nameW, giveX, viewX, buttonY));
+            MenuPreviewCache.request(this.minecraft, preview);
         }
 
         int navY = this.height - 58;
@@ -148,7 +189,7 @@ public class MenuImageScreen extends MenuBaseScreen {
         }
         super.extractRenderState(e, mx, my, pt);
         for (ImageRow row : rows) {
-            Identifier texture = MenuPreviewCache.textureOf(row.file());
+            Identifier texture = MenuPreviewCache.textureOf(row.previewFile());
             if (texture != null) {
                 e.blit(RenderPipelines.GUI_TEXTURED, texture,
                         row.x() + 3, row.y() + 3, 0.0F, 0.0F,
@@ -157,7 +198,7 @@ public class MenuImageScreen extends MenuBaseScreen {
                 e.fill(row.x() + 3, row.y() + 3, row.x() + 43, row.y() + 43, 0xFF333333);
                 e.centeredText(this.font, Component.literal("?"), row.x() + 23, row.y() + 23, 0xFFAAAAAA);
             }
-            e.text(this.font, Component.literal(cut(row.file(), row.nameW())),
+            e.text(this.font, Component.literal(cut(row.label(), row.nameW())),
                     row.nameX(), row.y() + (row.height() - this.font.lineHeight) / 2, 0xFFFFFFFF);
         }
         JsonObject data = MenuCache.get("image", String.valueOf(page));
