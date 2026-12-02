@@ -1,5 +1,7 @@
 package de.davidsw.diawarsclient;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -12,6 +14,7 @@ import net.minecraft.resources.Identifier;
 
 public class DiawarsClient implements ClientModInitializer {
 	public static final String MOD_ID = "diawars-client";
+	private static final Gson GSON = new Gson();
 
 	/**
 	 * Set when the server asks us to open the upload UI (via the
@@ -53,6 +56,9 @@ public class DiawarsClient implements ClientModInitializer {
 	 */
 	private static volatile String pendingScreenshotJson;
 
+	/** JSON of the latest {@code diawars:menu_open} request. */
+	private static volatile String pendingMenuOpenJson;
+
 	@Override
 	public void onInitializeClient() {
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
@@ -64,6 +70,10 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(ReportSubmitPayload.TYPE, ReportSubmitPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(WhitelistRequestPayload.TYPE, WhitelistRequestPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(PlaytimeRequestPayload.TYPE, PlaytimeRequestPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MenuFetchPayload.TYPE, MenuFetchPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MenuActionPayload.TYPE, MenuActionPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MenuPreviewRequestPayload.TYPE, MenuPreviewRequestPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MenuPageSizePayload.TYPE, MenuPageSizePayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageOpenPayload.TYPE, ImageOpenPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(HandshakeAckPayload.TYPE, HandshakeAckPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageDataPayload.TYPE, ImageDataPayload.CODEC);
@@ -74,6 +84,9 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(WhitelistDialogPayload.TYPE, WhitelistDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(PlaytimeDialogPayload.TYPE, PlaytimeDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageCheckOkPayload.TYPE, ImageCheckOkPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(MenuOpenPayload.TYPE, MenuOpenPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(MenuDataPayload.TYPE, MenuDataPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(MenuPreviewDataPayload.TYPE, MenuPreviewDataPayload.CODEC);
 		// Handshake acks confirm the plugin; everything else stays gated and is
 		// dropped while the handshake has not confirmed the plugin (or timed out).
 		ClientPlayNetworking.registerGlobalReceiver(HandshakeAckPayload.TYPE,
@@ -118,6 +131,24 @@ public class DiawarsClient implements ClientModInitializer {
 				(payload, context) -> context.client().execute(() -> {
 					if (ServerHandshake.isActive()) {
 						ImageUploader.handleCheckOk(payload.json());
+					}
+				}));
+		ClientPlayNetworking.registerGlobalReceiver(MenuOpenPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingMenuOpenJson = payload.json();
+					}
+				});
+		ClientPlayNetworking.registerGlobalReceiver(MenuDataPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> {
+					if (ServerHandshake.isActive()) {
+						handleMenuData(payload.json());
+					}
+				}));
+		ClientPlayNetworking.registerGlobalReceiver(MenuPreviewDataPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> {
+					if (ServerHandshake.isActive()) {
+						MenuPreviewCache.handleData(context.client(), payload.json());
 					}
 				}));
 		ClientPlayNetworking.registerGlobalReceiver(ImageDataPayload.TYPE,
@@ -180,6 +211,23 @@ public class DiawarsClient implements ClientModInitializer {
 				&& ClientPlayNetworking.canSend(WhitelistRequestPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendWhitelistRequest(json));
+		MenuCache.init(
+				json -> ServerHandshake.isActive()
+						&& ClientPlayNetworking.canSend(MenuFetchPayload.TYPE)
+						&& Minecraft.getInstance().getConnection() != null
+						&& sendMenuFetch(json),
+				json -> ServerHandshake.isActive()
+						&& ClientPlayNetworking.canSend(MenuActionPayload.TYPE)
+						&& Minecraft.getInstance().getConnection() != null
+						&& sendMenuAction(json),
+				json -> ServerHandshake.isActive()
+						&& ClientPlayNetworking.canSend(MenuPageSizePayload.TYPE)
+						&& Minecraft.getInstance().getConnection() != null
+						&& sendMenuPageSize(json));
+		MenuPreviewCache.init(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(MenuPreviewRequestPayload.TYPE)
+				&& Minecraft.getInstance().getConnection() != null
+				&& sendMenuPreview(json));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			// Only the state; the probe itself is sent by ServerHandshake.tick()
@@ -194,19 +242,26 @@ public class DiawarsClient implements ClientModInitializer {
 			ServerHandshake.onDisconnected();
 			ImageUploader.clearQueue();
 			ImageDownloader.clearSession(client);
+			MenuCache.clear();
+			MenuPreviewCache.clear(client);
+			MenuViewerIcons.clear();
+			pendingMenuOpenJson = null;
 		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			ServerHandshake.tick(client);
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;
-				client.gui.setScreen(new ImageUploadScreen());
+				ImageUploadScreen uploadScreen = new ImageUploadScreen();
+				if (client.gui.screen() instanceof MenuBaseScreen menu) uploadScreen.setParent(menu);
+				client.gui.setScreen(uploadScreen);
 			}
 			String pendingTextInput = pendingTextInputJson;
 			if (pendingTextInput != null) {
 				pendingTextInputJson = null;
 				TextInputScreen textInputScreen = TextInputScreen.parseOrNull(pendingTextInput);
 				if (textInputScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) textInputScreen.setParent(menu);
 					client.gui.setScreen(textInputScreen);
 				}
 			}
@@ -215,6 +270,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingReportDialogJson = null;
 				ReportDialogScreen reportDialogScreen = ReportDialogScreen.parseOrNull(pendingReportDialog);
 				if (reportDialogScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) reportDialogScreen.setParent(menu);
 					client.gui.setScreen(reportDialogScreen);
 				}
 			}
@@ -223,6 +279,7 @@ public class DiawarsClient implements ClientModInitializer {
 				pendingWhitelistDialogJson = null;
 				WhitelistScreen whitelistScreen = WhitelistScreen.parseOrNull(pendingWhitelistDialog);
 				if (whitelistScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) whitelistScreen.setParent(menu);
 					client.gui.setScreen(whitelistScreen);
 				}
 			}
@@ -234,6 +291,7 @@ public class DiawarsClient implements ClientModInitializer {
 				} else {
 					PlaytimeScreen playtimeScreen = PlaytimeScreen.parseOrNull(pendingPlaytimeDialog);
 					if (playtimeScreen != null) {
+						if (client.gui.screen() instanceof MenuBaseScreen menu) playtimeScreen.setParent(menu);
 						client.gui.setScreen(playtimeScreen);
 					}
 				}
@@ -264,6 +322,11 @@ public class DiawarsClient implements ClientModInitializer {
 						ReportScreenshot.handle(client, pendingScreenshot);
 					}
 				}
+			}
+			String pendingMenuOpen = pendingMenuOpenJson;
+			if (pendingMenuOpen != null) {
+				pendingMenuOpenJson = null;
+				MenuScreens.open(client, pendingMenuOpen);
 			}
 			ImageUploader.tickOffer();
 			ImageDownloader.tick(client);
@@ -333,6 +396,56 @@ public class DiawarsClient implements ClientModInitializer {
 		while (sent < 8 && ImageUploader.hasQueued() && ClientPlayNetworking.canSend(ImagePayload.TYPE)) {
 			ClientPlayNetworking.send(new ImagePayload(ImageUploader.poll()));
 			sent++;
+		}
+	}
+
+	private static boolean sendMenuFetch(String json) {
+		try {
+			ClientPlayNetworking.send(new MenuFetchPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendMenuAction(String json) {
+		try {
+			ClientPlayNetworking.send(new MenuActionPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendMenuPreview(String json) {
+		try {
+			ClientPlayNetworking.send(new MenuPreviewRequestPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendMenuPageSize(String json) {
+		try {
+			ClientPlayNetworking.send(new MenuPageSizePayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static void handleMenuData(String json) {
+		try {
+			JsonObject doc = GSON.fromJson(json, JsonObject.class);
+			if (doc == null) return;
+			String section = doc.has("section") && doc.get("section").isJsonPrimitive() ? doc.get("section").getAsString() : "";
+			String filter = doc.has("filter") && doc.get("filter").isJsonPrimitive() ? doc.get("filter").getAsString() : "";
+			JsonObject data = doc.has("data") && doc.get("data").isJsonObject() ? doc.getAsJsonObject("data") : new JsonObject();
+			if (!section.isEmpty()) {
+				MenuCache.put(section, filter, data);
+			}
+		} catch (Exception ignored) {
 		}
 	}
 }

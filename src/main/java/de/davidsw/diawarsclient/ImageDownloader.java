@@ -105,6 +105,15 @@ public final class ImageDownloader {
         return full == null ? null : full.id();
     }
 
+    /** Pixel dimensions of a cached full image, or null when not downloaded. */
+    public static int[] textureSize(int mapId) {
+        FullTexture full = TEXTURES.get(mapId);
+        if (full == null || full.texture() == null) return null;
+        NativeImage image = full.texture().getPixels();
+        if (image == null) return null;
+        return new int[]{image.getWidth(), image.getHeight()};
+    }
+
     /** Periodic scan: inventory maps plus nearby item frames, every 40 ticks. */
     public static void tick(Minecraft minecraft) {
         if (++tickCounter % 40 != 0) {
