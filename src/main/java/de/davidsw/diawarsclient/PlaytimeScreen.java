@@ -212,36 +212,58 @@ public class PlaytimeScreen extends Screen {
         }
         this.tabButtons = tabs;
 
-        int bottomY = this.height - 28;
         boolean showPaging = this.view == View.SESSIONS || this.view == View.WORLDS
                 || (this.view == View.SESSION_DETAIL && selectedSession != null && !selectedSession.segments().isEmpty());
-        int closeW = 80;
-        int closeX;
+        List<Integer> bottomWidths = new ArrayList<>();
+        if (this.view == View.SESSION_DETAIL) bottomWidths.add(80); // back to the session list
+        bottomWidths.add(90); // client menu
+        if (showPaging) {
+            bottomWidths.add(24); // previous page
+            bottomWidths.add(24); // next page
+        }
+        int count = bottomWidths.size();
+        int[] row = UiFit.fit(bottomWidths.stream().mapToInt(Integer::intValue).toArray(), 6,
+                Math.max(40, this.width - 40), 20, 4);
+        int gap = row[count];
+        int rowW = 0;
+        for (int i = 0; i < count; i++) rowW += row[i];
+        rowW += gap * (count - 1);
+
+        int index = 0;
         if (this.view == View.SESSION_DETAIL) {
-            this.backButton = this.addRenderableWidget(Button.builder(Component.literal("Zurück"), b -> {
+            this.backButton = bottomButton(row, gap, rowW, index++, "Zurück", b -> {
                 this.view = View.SESSIONS;
                 this.selectedSession = null;
                 this.page = 0;
                 this.init();
-            }).bounds(this.width / 2 - 130, bottomY, 80, 20).build());
-            closeX = this.width / 2 + 50;
-        } else {
-            closeX = showPaging ? this.width / 2 + 55 : this.width / 2 - closeW / 2;
+            });
         }
-        int prevX = this.view == View.SESSION_DETAIL ? this.width / 2 - 45 : this.width / 2 - 70;
-        int nextX = this.view == View.SESSION_DETAIL ? this.width / 2 + 25 : this.width / 2 + 20;
-        this.prevButton = this.addRenderableWidget(Button.builder(Component.literal("<"), b -> {
-            if (this.page > 0) { this.page--; this.init(); }
-        }).bounds(prevX, bottomY, 20, 20).build());
-        this.nextButton = this.addRenderableWidget(Button.builder(Component.literal(">"), b -> {
-            int maxPage = maxPage();
-            if (this.page < maxPage) { this.page++; this.init(); }
-        }).bounds(nextX, bottomY, 20, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Schließen"), b -> this.onClose())
-                .bounds(closeX, bottomY, closeW, 20).build());
+        bottomButton(row, gap, rowW, index++, "Zum Menü",
+                b -> MenuScreens.openClientMenu(this.minecraft, this.parent));
+        if (showPaging) {
+            this.prevButton = bottomButton(row, gap, rowW, index++, "<", b -> {
+                if (this.page > 0) { this.page--; this.init(); }
+            });
+            this.nextButton = bottomButton(row, gap, rowW, index++, ">", b -> {
+                if (this.page < maxPage()) { this.page++; this.init(); }
+            });
+        } else {
+            this.prevButton = null;
+            this.nextButton = null;
+        }
+        // Close lives in the upper-left corner as an X; see CloseButton.
+        this.addRenderableWidget(CloseButton.createClose());
 
         updatePagingButtons();
         buildSessionButtons();
+    }
+
+    /** Adds one centred bottom-row button and returns it. */
+    private Button bottomButton(int[] row, int gap, int rowW, int index, String label, Button.OnPress press) {
+        int x = (this.width - rowW) / 2;
+        for (int i = 0; i < index; i++) x += row[i] + gap;
+        return this.addRenderableWidget(Button.builder(Component.literal(label), press)
+                .bounds(x, this.height - 28, row[index], 20).build());
     }
 
     private void buildSessionButtons() {
@@ -283,13 +305,10 @@ public class PlaytimeScreen extends Screen {
     private int detailRowsPerPage() { return Math.max(1, (this.height - 145) / 12); }
 
     private void updatePagingButtons() {
+        if (this.prevButton == null || this.nextButton == null) return;
         int max = maxPage();
-        boolean showPaging = this.view == View.SESSIONS || this.view == View.WORLDS
-                || (this.view == View.SESSION_DETAIL && selectedSession != null && !selectedSession.segments().isEmpty());
-        this.prevButton.visible = showPaging;
-        this.nextButton.visible = showPaging;
-        this.prevButton.active = showPaging && this.page > 0;
-        this.nextButton.active = showPaging && this.page < max;
+        this.prevButton.active = this.page > 0;
+        this.nextButton.active = this.page < max;
     }
 
     @Override
@@ -315,10 +334,9 @@ public class PlaytimeScreen extends Screen {
         }
 
         int max = maxPage();
-        boolean showPaging = prevButton.visible;
-        if (showPaging) {
-            int pageMid = this.view == View.SESSION_DETAIL ? center : center - 15;
-            extractor.centeredText(this.font, Component.literal((page + 1) + "/" + (max + 1)), pageMid, this.height - 22, 0xFFAAAAAA);
+        if (this.prevButton != null) {
+            extractor.centeredText(this.font, Component.literal((page + 1) + "/" + (max + 1)),
+                    center, this.height - 44, 0xFFAAAAAA);
         }
     }
 

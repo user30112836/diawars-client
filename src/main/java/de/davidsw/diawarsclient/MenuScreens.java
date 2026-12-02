@@ -50,8 +50,21 @@ public final class MenuScreens {
             case "event_config" -> new MenuEventConfigScreen(parent);
             case "image" -> new MenuImageScreen(parent);
             case "editor" -> new MenuEditorScreen(filter == null || filter.isEmpty() ? "main" : filter, parent);
-            default -> new MenuSimpleScreen("main", "", "Diawars", parent);
+            default -> new MenuTabbedMainScreen(parent);
         };
+    }
+
+    /**
+     * Returns to the client menu a dialog was opened from. Dialogs opened by
+     * command have no menu parent, so a fresh tabbed main menu is used instead.
+     */
+    public static void openClientMenu(Minecraft client, Screen parent) {
+        if (client == null) return;
+        if (parent instanceof MenuBaseScreen) {
+            client.gui.setScreen(parent);
+        } else {
+            client.gui.setScreen(new MenuTabbedMainScreen(parent));
+        }
     }
 
     public static void openChild(Minecraft client, Screen parent, String screen, String filter) {
@@ -67,7 +80,7 @@ public final class MenuScreens {
             case "event_config" -> new MenuEventConfigScreen(parent);
             case "image" -> new MenuImageScreen(parent);
             case "editor" -> new MenuEditorScreen(filter == null || filter.isEmpty() ? "main" : filter, parent);
-            case "main" -> new MenuSimpleScreen("main", "", "Diawars", parent);
+            case "main" -> new MenuTabbedMainScreen(parent);
             default -> new MenuSimpleScreen(screen, filter == null ? "" : filter, screen, parent);
         };
         client.gui.setScreen(target);

@@ -94,7 +94,19 @@ public final class ImageUploader {
         boolean sendCheck(String json);
     }
 
+    /**
+     * Callback for a one-shot name check (see {@link #requestNameCheck}):
+     * invoked on the client thread with ok=true, or ok=false plus the
+     * server's (MiniMessage-stripped) rejection message.
+     */
+    public interface NameCheckCallback {
+        void onNameCheckResult(boolean ok, String error);
+    }
+
     private static volatile CheckSender checkSender;
+
+    /** Pending one-shot name check (no upload attached); null when none. */
+    private static volatile NameCheckCallback nameCheckCallback;
 
     public static void initCheckSender(CheckSender sender) {
         checkSender = sender;
@@ -819,13 +831,64 @@ public final class ImageUploader {
     }
 
     /**
-     * Handles one {@code diawars:image_check_ok} document: on ok the
-     * segments are prepared on the prepare thread and the first one is
-     * offered on a later tick; otherwise the whole split upload is
-     * cancelled (nothing was uploaded or encoded).
+     * Sends a one-shot name pre-check WITHOUT starting an upload: asks the
+     * server whether {@code name} is a valid, currently free upload name
+     * (and leaves image-limit headroom), see {@link ImageCheckPayload}. The
+     * server's {@code diawars:image_check_ok} answer is routed to
+     * {@code callback}; nothing is prepared or uploaded. Returns false when
+     * no check could be sent (no connection / server without image checks /
+     * a split check is already pending); the callback then never fires.
+     */
+    public static synchronized boolean requestNameCheck(String name, NameCheckCallback callback) {
+        if (checkSender == null || nameCheckCallback != null || checkingNames || name == null) {
+            return false;
+        }
+        com.google.gson.JsonArray names = new com.google.gson.JsonArray();
+        names.add(name);
+        JsonObject json = new JsonObject();
+        json.add("names", names);
+        if (!checkSender.sendCheck(GSON.toJson(json))) {
+            return false;
+        }
+        nameCheckCallback = callback;
+        return true;
+    }
+
+    /** Cancels a pending one-shot name check; its callback will not fire. */
+    public static synchronized void cancelNameCheck() {
+        nameCheckCallback = null;
+    }
+
+    /**
+     * Handles one {@code diawars:image_check_ok} document: answers a
+     * pending one-shot name check (see {@link #requestNameCheck}); for a
+     * split upload on ok the segments are prepared on the prepare thread
+     * and the first one is offered on a later tick, otherwise the whole
+     * split upload is cancelled (nothing was uploaded or encoded).
      */
     public static synchronized void handleCheckOk(String json) {
         if (!checkingNames) {
+            NameCheckCallback callback = nameCheckCallback;
+            if (callback == null) {
+                return;
+            }
+            nameCheckCallback = null;
+            boolean ok;
+            String error = null;
+            try {
+                JsonObject root = GSON.fromJson(json, JsonObject.class);
+                ok = root != null && root.has("ok") && root.get("ok").isJsonPrimitive()
+                        && root.get("ok").getAsBoolean();
+                if (!ok) {
+                    error = root != null && root.has("error") && root.get("error").isJsonPrimitive()
+                            ? root.get("error").getAsString() : "Der Server hat den Namen abgelehnt.";
+                }
+            } catch (Exception e) {
+                ok = false;
+                error = "Der Server hat den Namen abgelehnt.";
+            }
+            // Server messages use MiniMessage tags; chat/screen shows plain text.
+            callback.onNameCheckResult(ok, error == null ? null : error.replaceAll("<[^>]*>", ""));
             return;
         }
         checkingNames = false;
@@ -923,6 +986,7 @@ public final class ImageUploader {
         pendingUpload = null;
         waitingForAccept = false;
         checkingNames = false;
+        nameCheckCallback = null;
         pendingChunkTotal = 0;
         preparing = false;
         splitRequest = null;

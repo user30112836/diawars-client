@@ -1,0 +1,377 @@
+package de.davidsw.diawarsclient;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Tabbed client-mod main page.
+ *
+ * <p>Uses existing server-built sections. Main buttons stay menu=main; pulled
+ * settings/trigger buttons keep their original menu=settings / menu=toggles.
+ * No server changes are required.
+ *
+ * <p>Aspect-ratio safe: centered rows, UiFit for the tab row, scrolling content,
+ * re-created widgets on init()/rebuild, label clipping with plainSubstrByWidth.
+ */
+public class MenuTabbedMainScreen extends MenuBaseScreen {
+    private static final String SECTION = "main";
+    private static final String SETTINGS_SECTION = "settings";
+    private static final String TOGGLES_SECTION = "toggles";
+    private static final int TAB_HEIGHT = 20;
+    private static final int BUTTON_HEIGHT = 20;
+    private static final int GAP = 4;
+    private static final int REFETCH_TICKS = 40;
+
+    private enum MainTab {
+        UEBERSICHT("Übersicht", Set.of("images", "vault", "events")),
+        TRIGGER_TOGGLES("Trigger/Toggles", Set.of("lobby", "pvp", "selfkill", "nightvision", "inventory")),
+        EINSTELLUNGEN("Einstellungen", Set.of("border", "scoreboard")),
+        WEITERES("Weiteres", Set.of("report", "bug", "playtime", "mods"));
+
+        final String label;
+        final Set<String> buttonIds;
+
+        MainTab(String label, Set<String> buttonIds) {
+            this.label = label;
+            this.buttonIds = buttonIds;
+        }
+
+        boolean matches(String buttonId) {
+            return buttonIds.contains(buttonId);
+        }
+
+        static MainTab of(String buttonId) {
+            for (MainTab tab : values()) {
+                if (tab.matches(buttonId)) return tab;
+            }
+            return UEBERSICHT;
+        }
+    }
+
+    private MainTab activeTab = MainTab.UEBERSICHT;
+    private JsonObject lastData;
+    private JsonObject lastSettings;
+    private JsonObject lastToggles;
+    private final List<Button> actionButtons = new ArrayList<>();
+    private final List<JsonObject> visibleButtons = new ArrayList<>();
+    private int refetchIn = REFETCH_TICKS;
+    private int scrollOffset = 0;
+    private int maxScroll = 0;
+
+    public MenuTabbedMainScreen(Screen parent) {
+        super("Diawars", parent);
+    }
+
+    @Override
+    protected void init() {
+        this.clearWidgets();
+        this.clearIcons();
+        this.actionButtons.clear();
+        this.visibleButtons.clear();
+        this.maxScroll = 0;
+        this.scrollOffset = Math.max(0, this.scrollOffset);
+
+        fetchAll();
+        JsonObject data = MenuCache.get(SECTION, "");
+        JsonObject settings = MenuCache.get(SETTINGS_SECTION, "");
+        JsonObject toggles = MenuCache.get(TOGGLES_SECTION, "");
+        if (data != null) {
+            this.lastData = data;
+            this.lastSettings = settings;
+            this.lastToggles = toggles;
+            renderData(data);
+        } else {
+            this.lastData = null;
+            this.lastSettings = settings;
+            this.lastToggles = toggles;
+            this.maxScroll = 0;
+            this.scrollOffset = 0;
+            addTabRow();
+            addBackButton(this.height - 34);
+        }
+    }
+
+    @Override
+    public void tick() {
+        if (--refetchIn <= 0) {
+            refetchIn = REFETCH_TICKS;
+            fetchAll();
+        }
+        JsonObject data = MenuCache.get(SECTION, "");
+        JsonObject settings = MenuCache.get(SETTINGS_SECTION, "");
+        JsonObject toggles = MenuCache.get(TOGGLES_SECTION, "");
+        if (data != null && (data != lastData || settings != lastSettings || toggles != lastToggles)) {
+            lastData = data;
+            lastSettings = settings;
+            lastToggles = toggles;
+            rebuild(data);
+        }
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (maxScroll > 0) {
+            int next = scrollOffset - (int) (scrollY * 12);
+            next = Math.max(0, Math.min(maxScroll, next));
+            if (next != scrollOffset) {
+                scrollOffset = next;
+                JsonObject data = MenuCache.get(SECTION, "");
+                if (data != null) rebuild(data);
+            }
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    private void fetchAll() {
+        MenuCache.fetch(SECTION, "");
+        MenuCache.fetch(SETTINGS_SECTION, "");
+        MenuCache.fetch(TOGGLES_SECTION, "");
+    }
+
+    private void rebuild(JsonObject data) {
+        this.clearWidgets();
+        this.clearIcons();
+        this.actionButtons.clear();
+        this.visibleButtons.clear();
+        renderData(data);
+    }
+
+    private void selectTab(MainTab tab) {
+        if (tab == activeTab) return;
+        activeTab = tab;
+        scrollOffset = 0;
+        maxScroll = 0;
+
+        JsonObject data = MenuCache.get(SECTION, "");
+        if (data != null) {
+            rebuild(data);
+        } else {
+            this.clearWidgets();
+            this.clearIcons();
+            this.actionButtons.clear();
+            this.visibleButtons.clear();
+            addTabRow();
+            addBackButton(this.height - 34);
+        }
+    }
+
+    protected void renderData(JsonObject data) {
+        addTabRow();
+
+        if (data.has("error") && data.get("error").isJsonPrimitive()) {
+            this.maxScroll = 0;
+            this.scrollOffset = 0;
+            this.visibleButtons.clear();
+            this.actionButtons.clear();
+            addBackButton(this.height - 34);
+            return;
+        }
+
+        List<JsonObject> buttons = new ArrayList<>();
+        buttons.addAll(readButtons(data, SECTION));
+        buttons.addAll(readButtons(MenuCache.get(SETTINGS_SECTION, ""), SETTINGS_SECTION));
+        buttons.addAll(readButtons(MenuCache.get(TOGGLES_SECTION, ""), TOGGLES_SECTION));
+        buttons.sort(Comparator.comparingInt(b -> getInt(b, "slot", 0)));
+
+        List<JsonObject> visible = filteredButtons(buttons, activeTab);
+        int total = visible.size();
+
+        int buttonWidth = Math.max(1, Math.min(220, this.width - margin * 2));
+        int x = (this.width - buttonWidth) / 2;
+
+        int top = this.margin + 24 + TAB_HEIGHT + 4;
+        int bottom = this.height - 38;
+        int viewH = Math.max(20, bottom - top);
+        int contentH = total * BUTTON_HEIGHT + Math.max(0, total - 1) * GAP;
+
+        maxScroll = Math.max(0, contentH - viewH);
+        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
+
+        int y = top - scrollOffset;
+        if (maxScroll == 0 && contentH < viewH) {
+            y = top + (viewH - contentH) / 2;
+        }
+
+        for (JsonObject b : visible) {
+            String id = getStr(b, "id", "");
+            String menu = getStr(b, "menu", SECTION);
+            String label = labelFor(id, getStr(b, "label", id));
+            boolean enabled = !b.has("enabled") || !b.get("enabled").isJsonPrimitive() || b.get("enabled").getAsBoolean();
+            boolean glow = b.has("glow") && b.get("glow").isJsonPrimitive() && b.get("glow").getAsBoolean();
+            String text = (glow ? "✦ " : "") + label;
+
+            int drawY = y;
+            y += BUTTON_HEIGHT + GAP;
+            if (drawY + BUTTON_HEIGHT < top || drawY > bottom) continue;
+
+            Button btn = Button.builder(Component.literal(cut(text, Math.max(0, buttonWidth - 10))), press -> onButton(menu, id))
+                    .bounds(x, drawY, buttonWidth, BUTTON_HEIGHT)
+                    .build();
+            btn.active = enabled;
+            this.addIconButton(btn, getStr(b, "icon", ""));
+            this.actionButtons.add(btn);
+            this.visibleButtons.add(b);
+        }
+
+        addBackButton(this.height - 34);
+    }
+
+    private void addTabRow() {
+        MainTab[] tabs = MainTab.values();
+        int[] widths = new int[tabs.length];
+        Arrays.fill(widths, 96);
+
+        int available = Math.max(1, this.width - margin * 2);
+        int[] fit = UiFit.fit(widths, GAP, available, 24, 2);
+
+        int total = 0;
+        for (int i = 0; i < tabs.length; i++) total += fit[i];
+        int gap = fit[fit.length - 1]; // UiFit returns widths.length + 1 entries
+        total += gap * Math.max(0, tabs.length - 1);
+
+        int x = (this.width - total) / 2;
+        int y = this.margin + 24;
+
+        for (int i = 0; i < tabs.length; i++) {
+            MainTab tab = tabs[i];
+            boolean active = tab == activeTab;
+            int w = fit[i];
+            Button tabButton = Button.builder(Component.literal(cut(tab.label, Math.max(0, w - 8))), press -> selectTab(tab))
+                    .bounds(x, y, w, TAB_HEIGHT)
+                    .build();
+            tabButton.active = !active; // inactive tab is shown selected and cannot be clicked
+            this.addRenderableWidget(tabButton);
+            x += w + gap;
+        }
+    }
+
+    protected void onButton(String menu, String id) {
+        JsonObject action = new JsonObject();
+        action.addProperty("menu", menu);
+        action.addProperty("action", "click");
+        action.addProperty("button", id);
+        if ("selfkill".equals(id) && this.minecraft != null) {
+            this.minecraft.gui.setScreen(new SelfKillConfirmScreen(this, action));
+            return;
+        }
+        MenuCache.action(action);
+        // Navigation is answered with menu_open; state changes are refreshed by the server.
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        renderLoadingOrError(extractor);
+    }
+
+    private void renderHoveredLore(GuiGraphicsExtractor extractor) {
+        int idx = 0;
+        for (Button btn : this.actionButtons) {
+            if (idx >= this.visibleButtons.size()) break;
+            if (btn.isHoveredOrFocused()) {
+                List<String> lore = readLore(this.visibleButtons.get(idx));
+                int loreY = this.height - 78;
+                for (String line : lore) {
+                    if (loreY > this.height - 40) break;
+                    extractor.centeredText(this.font, Component.literal(cut(line, this.width - 40)),
+                            this.width / 2, loreY, 0xFFAAAAAA);
+                    loreY += 10;
+                }
+                break;
+            }
+            idx++;
+        }
+    }
+
+    private void renderLoadingOrError(GuiGraphicsExtractor extractor) {
+        JsonObject data = MenuCache.get(SECTION, "");
+        JsonObject settings = MenuCache.get(SETTINGS_SECTION, "");
+        JsonObject toggles = MenuCache.get(TOGGLES_SECTION, "");
+        if (data == null || settings == null || toggles == null) {
+            extractor.centeredText(this.font, Component.literal("Lade..."), this.width / 2, this.height / 2 - 4, 0xFFAAAAAA);
+            return;
+        }
+        String error = firstError(data, settings, toggles);
+        if (error != null) {
+            extractor.centeredText(this.font, Component.literal(cut(error, this.width - 40)),
+                    this.width / 2, this.height / 2 - 4, 0xFFFF5555);
+        }
+    }
+
+    private static String firstError(JsonObject... docs) {
+        for (JsonObject doc : docs) {
+            if (doc != null && doc.has("error") && doc.get("error").isJsonPrimitive()) return doc.get("error").getAsString();
+        }
+        return null;
+    }
+
+    private static List<JsonObject> readButtons(JsonObject data, String menu) {
+        List<JsonObject> buttons = new ArrayList<>();
+        if (data == null) return buttons;
+        JsonArray arr = data.has("buttons") && data.get("buttons").isJsonArray() ? data.getAsJsonArray("buttons") : null;
+        if (arr != null) {
+            for (JsonElement el : arr) {
+                if (el.isJsonObject()) {
+                    JsonObject copy = el.getAsJsonObject().deepCopy();
+                    copy.addProperty("menu", getStr(copy, "menu", menu));
+                    buttons.add(copy);
+                }
+            }
+        }
+        buttons.sort(Comparator.comparingInt(b -> getInt(b, "slot", 0)));
+        return buttons;
+    }
+
+    private static List<JsonObject> filteredButtons(List<JsonObject> buttons, MainTab current) {
+        List<JsonObject> visible = new ArrayList<>();
+        for (JsonObject b : buttons) {
+            String id = getStr(b, "id", "");
+            if ("settings".equals(id) || "toggles".equals(id)) continue;
+            if (current == MainTab.of(id)) visible.add(b);
+        }
+        if (current == MainTab.TRIGGER_TOGGLES) {
+            visible.sort(Comparator.comparing((JsonObject b) -> !"lobby".equals(getStr(b, "id", ""))));
+        }
+        return visible;
+    }
+
+    private static String labelFor(String id, String label) {
+        return "report".equals(id) ? "Spieler Melden" : label;
+    }
+
+    private static List<String> readLore(JsonObject b) {
+        if (!b.has("lore") || !b.get("lore").isJsonArray()) return List.of();
+        List<String> lore = new ArrayList<>();
+        for (JsonElement el : b.getAsJsonArray("lore")) {
+            if (el.isJsonPrimitive()) lore.add(el.getAsString());
+        }
+        return lore;
+    }
+
+    private static String getStr(JsonObject o, String k, String d) {
+        return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString() : d;
+    }
+
+    private static int getInt(JsonObject o, String k, int d) {
+        return o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsInt() : d;
+    }
+
+    private String cut(String s, int maxWidth) {
+        if (s == null) return "";
+        if (maxWidth <= 0) return "";
+        if (this.font.width(s) <= maxWidth) return s;
+        return this.font.plainSubstrByWidth(s, Math.max(0, maxWidth - this.font.width("…"))) + "…";
+    }
+}

@@ -146,6 +146,10 @@ public class MenuSimpleScreen extends MenuBaseScreen {
         action.addProperty("menu", section);
         action.addProperty("action", "click");
         action.addProperty("button", id);
+        if ("selfkill".equals(id) && this.minecraft != null) {
+            this.minecraft.gui.setScreen(new SelfKillConfirmScreen(this, action));
+            return;
+        }
         MenuCache.action(action);
         // Optimistic: navigation actions will be answered with menu_open.
         // For state-changing actions, server pushes refresh data.

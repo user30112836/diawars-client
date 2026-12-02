@@ -48,7 +48,6 @@ public class ImageCropScreen extends Screen {
     private boolean wasBusy;
     private long uploadStartedAt;
     private String uploadError;
-    private Button closeUploadButton;
     private Button backToMenuButton;
 
     /** Split mode: the selection yields a rows×cols grid of images. */
@@ -166,17 +165,15 @@ public class ImageCropScreen extends Screen {
                 .bounds(buttonX + (smallWidth + gap) * 2 + (buttonWidth + gap) * 2, buttonY, bottom[4], 20).build();
         this.addRenderableWidget(this.confirmButton);
 
-        // Upload-finished actions, shown inside the still-open dialog.
-        int finalW = Math.min(110, Math.max(60, (this.width - 20) / 2 - 8));
-        int finalX = (this.width - (finalW * 2 + 8)) / 2;
-        this.closeUploadButton = Button.builder(Component.literal("Schließen"),
-                button -> this.closeDialog())
-                .bounds(finalX, buttonY, finalW, 20).build();
-        this.closeUploadButton.visible = false;
-        this.addRenderableWidget(this.closeUploadButton);
+        // Close lives in the upper-left corner as an X; see CloseButton.
+        this.addRenderableWidget(CloseButton.create(b -> this.closeDialog()));
+
+        // Upload-finished action, shown inside the still-open dialog.
+        int finalW = Math.min(110, Math.max(60, this.width - 20 - 8));
+        int finalX = (this.width - finalW) / 2;
         this.backToMenuButton = Button.builder(Component.literal("Zurück zur Bildliste"),
                 button -> this.openParentMenu())
-                .bounds(finalX + finalW + 8, buttonY, finalW, 20).build();
+                .bounds(finalX, buttonY, finalW, 20).build();
         this.backToMenuButton.visible = false;
         this.addRenderableWidget(this.backToMenuButton);
     }
@@ -304,7 +301,6 @@ public class ImageCropScreen extends Screen {
             if (this.plusButton != null) this.plusButton.visible = false;
             if (this.wholeImageButton != null) this.wholeImageButton.visible = false;
             if (this.backToCropButton != null) this.backToCropButton.visible = false;
-            if (this.closeUploadButton != null) this.closeUploadButton.visible = this.uploadDone;
             if (this.backToMenuButton != null) this.backToMenuButton.visible = this.uploadDone;
             tickUpload();
             return;
@@ -313,7 +309,6 @@ public class ImageCropScreen extends Screen {
         if (this.plusButton != null) this.plusButton.visible = true;
         if (this.wholeImageButton != null) this.wholeImageButton.visible = true;
         if (this.backToCropButton != null) this.backToCropButton.visible = true;
-        if (this.closeUploadButton != null) this.closeUploadButton.visible = false;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = false;
         this.confirmButton.visible = true;
         this.confirmButton.active = ready && !this.uploadActive;
@@ -381,7 +376,6 @@ public class ImageCropScreen extends Screen {
         this.lastInfo = text;
         this.infoLine.setMessage(this.clippedText(text).withStyle(this.uploadError != null ? ChatFormatting.RED
                 : this.uploadDone ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
-        if (this.closeUploadButton != null) this.closeUploadButton.visible = this.uploadDone;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = this.uploadDone;
     }
 

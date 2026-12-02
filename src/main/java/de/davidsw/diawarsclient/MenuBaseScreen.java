@@ -49,11 +49,31 @@ public abstract class MenuBaseScreen extends Screen {
         }
     }
 
+    /**
+     * Adds the upper-left {@link CloseButton close X} (always) plus, when
+     * there is a parent, a bottom "Zurück" button at {@code y}. Replaces
+     * the old bottom "Schließen" button; a screen with no parent only gets
+     * the X.
+     */
     protected void addBackButton(int y) {
-        int width = Math.min(120, this.width - margin * 2);
+        addCloseButton();
+        if (this.parent == null) {
+            return;
+        }
+        int width = Math.max(1, Math.min(120, this.width - margin * 2));
         int x = (this.width - width) / 2;
-        this.addRenderableWidget(Button.builder(Component.literal(this.parent == null ? "Schließen" : "Zurück"),
+        this.addRenderableWidget(Button.builder(Component.literal("Zurück"),
                 b -> this.onClose()).bounds(x, y, width, 20).build());
+    }
+
+    /** Adds the small X close button in the upper-left corner. */
+    protected void addCloseButton() {
+        this.addRenderableWidget(CloseButton.createClose());
+    }
+
+    /** Closes the whole menu straight back to the game (not just one level). */
+    public void closeToGame() {
+        CloseButton.closeToGame();
     }
 
     protected Button addIconButton(Button button, String icon) {

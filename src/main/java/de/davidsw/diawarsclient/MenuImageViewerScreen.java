@@ -135,7 +135,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                     giveFiles(chosenParts))
                     .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
         }
-        if (!this.maximized) addBackButton(this.height - 34);
+        if (!this.maximized) { addBackButton(this.height - 34); } else { addCloseButton(); }
         int iconSize = 24;
         int maxX = Math.max(0, this.width - iconSize - 10);
         int maxY = Math.max(0, this.height - iconSize - 10);

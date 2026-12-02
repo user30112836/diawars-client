@@ -29,6 +29,8 @@ import java.util.List;
 public class ImageUploadScreen extends Screen {
     private static final int LIST_ITEM_HEIGHT = 20;
     private static final int FIELD_HEIGHT = 20;
+    /** How long the server name check on "Weiter" may go unanswered. */
+    private static final long NAME_CHECK_TIMEOUT_MILLIS = 15_000;
 
     private File folder;
     private FileList fileList;
@@ -44,6 +46,10 @@ public class ImageUploadScreen extends Screen {
     private File lastSelectedFile;
     private boolean nameTouched;
     private boolean applyingAutofill;
+    /** True while the server name check on "Weiter" is in flight. */
+    private boolean checkingName;
+    /** When the current name check was sent (see NAME_CHECK_TIMEOUT_MILLIS). */
+    private long nameCheckSentAt;
     private Screen parent;
 
     public void setParent(Screen parent) {
@@ -125,8 +131,7 @@ public class ImageUploadScreen extends Screen {
         this.addRenderableWidget(this.statusLine);
 
         // Scale the button row down on narrow GUI widths (see UiFit).
-        boolean hasBack = true;
-        int buttonCount = 3;
+        int buttonCount = 2;
         int[] widths = new int[buttonCount];
         java.util.Arrays.fill(widths, 110);
         int[] buttons = UiFit.fit(widths, 8, this.width - 20, 30, 4);
@@ -136,28 +141,25 @@ public class ImageUploadScreen extends Screen {
         int buttonX = (this.width - rowWidth) / 2;
         int buttonY = this.height - 30;
         int cursor = buttonX;
-        if (hasBack) {
-            this.backButton = Button.builder(Component.literal("Zurück"),
-                    button -> this.openImageList())
-                    .bounds(cursor, buttonY, buttons[0], 20).build();
-            this.addRenderableWidget(this.backButton);
-            cursor += buttons[0] + buttons[buttonCount];
-        }
-        this.addRenderableWidget(Button.builder(Component.literal("Schließen"),
-                button -> this.closeDialog())
-                .bounds(cursor, buttonY, buttons[hasBack ? 1 : 0], 20).build());
-        cursor += buttons[hasBack ? 1 : 0] + buttons[buttonCount];
+        // back (Zurück -> image list)
+        this.backButton = Button.builder(Component.literal("Zurück"),
+                button -> this.openImageList())
+                .bounds(cursor, buttonY, buttons[0], 20).build();
+        this.addRenderableWidget(this.backButton);
+        cursor += buttons[0] + buttons[buttonCount];
         this.uploadButton = Button.builder(Component.literal("Weiter"),
                 button -> this.onUpload())
                 .bounds(cursor, buttonY, buttons[buttonCount - 1], 20).build();
         this.addRenderableWidget(this.uploadButton);
+        // Close lives in the upper-left corner as an X; see CloseButton.
+        this.addRenderableWidget(CloseButton.create(b -> this.closeDialog()));
 
         this.refreshList();
     }
 
     @Override
     public void tick() {
-        this.uploadButton.active = canSendNow();
+        this.uploadButton.active = canSendNow() && !this.checkingName;
 
         FileList.Entry selected = this.fileList.getSelected();
         File selectedFile = selected != null ? selected.file() : null;
@@ -179,7 +181,15 @@ public class ImageUploadScreen extends Screen {
             this.lastSelectedFile = null;
         }
 
-        if (ImageUploader.isCheckingNames()) {
+        if (this.checkingName) {
+            if (System.currentTimeMillis() - this.nameCheckSentAt > NAME_CHECK_TIMEOUT_MILLIS) {
+                this.checkingName = false;
+                ImageUploader.cancelNameCheck();
+                this.setStatus("Fehler: Der Server antwortet nicht (Namensprüfung).", ChatFormatting.RED);
+            } else {
+                this.setStatus("Prüfe Namen ...", ChatFormatting.YELLOW);
+            }
+        } else if (ImageUploader.isCheckingNames()) {
             this.wasSending = true;
             this.setStatus("Prüfe Namen der Aufteilung ...", ChatFormatting.YELLOW);
         } else {
@@ -208,6 +218,9 @@ public class ImageUploadScreen extends Screen {
 
     @Override
     public void onClose() {
+        // A late server answer must not pull the user onto the crop screen.
+        this.checkingName = false;
+        ImageUploader.cancelNameCheck();
         if (this.parent != null && this.minecraft != null) {
             this.minecraft.gui.setScreen(this.parent);
         } else {
@@ -217,6 +230,8 @@ public class ImageUploadScreen extends Screen {
 
     /** Closes the dialog completely. */
     private void closeDialog() {
+        this.checkingName = false;
+        ImageUploader.cancelNameCheck();
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(null);
         } else {
@@ -227,6 +242,8 @@ public class ImageUploadScreen extends Screen {
     /** Returns to the menu this screen was opened from, when available. */
     private void openImageList() {
         if (this.minecraft == null) return;
+        this.checkingName = false;
+        ImageUploader.cancelNameCheck();
         if (this.parent instanceof MenuImageScreen) {
             this.minecraft.gui.setScreen(this.parent);
         } else {
@@ -277,6 +294,9 @@ public class ImageUploadScreen extends Screen {
     }
 
     private void onUpload() {
+        if (this.checkingName) {
+            return;
+        }
         String manual = this.pathField.getValue().trim();
         File source;
         if (!manual.isEmpty()) {
@@ -301,7 +321,31 @@ public class ImageUploadScreen extends Screen {
             return;
         }
 
-        this.minecraft.gui.setScreen(new ImageCropScreen(source, effectiveName, this.parent));
+        // Check for name conflicts on the server BEFORE going on:
+        // only a free, valid name reaches the crop screen; a conflict
+        // shows the server's message here and stays on this screen.
+        // (The upload itself re-checks every name before anything is sent.)
+        final File checkedSource = source;
+        final String checkedName = effectiveName;
+        this.checkingName = true;
+        this.nameCheckSentAt = System.currentTimeMillis();
+        boolean started = ImageUploader.requestNameCheck(checkedName, (ok, error) -> {
+            this.checkingName = false;
+            if (ok) {
+                if (this.minecraft != null) {
+                    this.minecraft.gui.setScreen(new ImageCropScreen(checkedSource, checkedName, this.parent));
+                }
+            } else {
+                this.setStatus("Fehler: " + (error != null && !error.isBlank() ? error : "Der Name ist bereits vergeben oder ungültig."),
+                        ChatFormatting.RED);
+            }
+        });
+        if (!started) {
+            this.checkingName = false;
+            this.setStatus("Fehler: Der Name konnte nicht geprüft werden (keine Verbindung?).", ChatFormatting.RED);
+        } else {
+            this.setStatus("Prüfe Namen ...", ChatFormatting.YELLOW);
+        }
     }
 
     private void setStatus(String text, ChatFormatting color) {
