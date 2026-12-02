@@ -167,20 +167,18 @@ public class ImageCropScreen extends Screen {
         this.addRenderableWidget(this.confirmButton);
 
         // Upload-finished actions, shown inside the still-open dialog.
-        int finalW = Math.min(110, Math.max(60, (this.width - 20) / (this.menuParent != null ? 2 : 1) - 8));
-        int finalX = (this.width - (finalW * (this.menuParent != null ? 2 : 1) + (this.menuParent != null ? 8 : 0))) / 2;
+        int finalW = Math.min(110, Math.max(60, (this.width - 20) / 2 - 8));
+        int finalX = (this.width - (finalW * 2 + 8)) / 2;
         this.closeUploadButton = Button.builder(Component.literal("Schließen"),
                 button -> this.closeDialog())
                 .bounds(finalX, buttonY, finalW, 20).build();
         this.closeUploadButton.visible = false;
         this.addRenderableWidget(this.closeUploadButton);
-        if (this.menuParent != null) {
-            this.backToMenuButton = Button.builder(Component.literal("Zurück zur Bildliste"),
-                    button -> this.openParentMenu())
-                    .bounds(finalX + finalW + 8, buttonY, finalW, 20).build();
-            this.backToMenuButton.visible = false;
-            this.addRenderableWidget(this.backToMenuButton);
-        }
+        this.backToMenuButton = Button.builder(Component.literal("Zurück zur Bildliste"),
+                button -> this.openParentMenu())
+                .bounds(finalX + finalW + 8, buttonY, finalW, 20).build();
+        this.backToMenuButton.visible = false;
+        this.addRenderableWidget(this.backToMenuButton);
     }
 
     /**
@@ -423,10 +421,11 @@ public class ImageCropScreen extends Screen {
     }
 
     private void openParentMenu() {
-        if (this.menuParent != null && this.minecraft != null) {
+        if (this.minecraft == null) return;
+        if (this.menuParent instanceof MenuImageScreen) {
             this.minecraft.gui.setScreen(this.menuParent);
         } else {
-            closeDialog();
+            this.minecraft.gui.setScreen(new MenuImageScreen(this.menuParent));
         }
     }
 
