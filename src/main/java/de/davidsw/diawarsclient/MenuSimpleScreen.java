@@ -105,7 +105,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
         int x = (this.width - buttonWidth) / 2;
         int total = buttons.size();
         int top = 36;
-        int bottom = this.height - (isEditableSection() ? 62 : 38);
+        int bottom = this.height - 38;
         int viewH = Math.max(20, bottom - top);
         int gap = 4;
         int btnH = 20;
@@ -137,13 +137,6 @@ public class MenuSimpleScreen extends MenuBaseScreen {
             this.actionIcons.add(iconOf(getStr(b, "icon", "")));
         }
 
-        // Editor button for editable menus
-        if (isEditableSection()) {
-            int editY = this.height - 58;
-            int editW = Math.min(220, this.width - margin * 2);
-            this.addRenderableWidget(Button.builder(Component.literal("Menü anpassen"), press -> openEditor())
-                    .bounds((this.width - editW) / 2, editY, editW, 20).build());
-        }
 
         addBackButton(this.height - 34);
     }
@@ -156,16 +149,6 @@ public class MenuSimpleScreen extends MenuBaseScreen {
         MenuCache.action(action);
         // Optimistic: navigation actions will be answered with menu_open.
         // For state-changing actions, server pushes refresh data.
-    }
-
-    private boolean isEditableSection() {
-        return "main".equals(section) || "settings".equals(section) || "toggles".equals(section) || "vault".equals(section);
-    }
-
-    private void openEditor() {
-        if (this.minecraft != null) {
-            openChild(new MenuEditorScreen(section, this));
-        }
     }
 
     @Override
