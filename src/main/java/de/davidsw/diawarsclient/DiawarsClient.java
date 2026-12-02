@@ -244,6 +244,7 @@ public class DiawarsClient implements ClientModInitializer {
 			ImageDownloader.clearSession(client);
 			MenuCache.clear();
 			MenuPreviewCache.clear(client);
+			MenuViewerIcons.clear();
 			pendingMenuOpenJson = null;
 		});
 

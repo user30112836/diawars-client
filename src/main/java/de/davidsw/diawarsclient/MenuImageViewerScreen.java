@@ -25,6 +25,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private String countValue = "1";
     private EditBox renameBox;
     private String renameValue;
+    private Button maximizeButton;
 
     public MenuImageViewerScreen(String file, String label, int mapId, String[][] parts, int patternRows, int patternCols, Screen parent) {
         super(label.length() > 40 ? label.substring(0, 37) + "..." : label, parent);
@@ -130,11 +131,12 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                     .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
         }
         addBackButton(this.height - 34);
-        int maximizeW = Math.min(120, this.width - 20);
-        int maximizeX = this.width - maximizeW - 10;
-        if (maximizeX < 10) maximizeX = 10;
-        this.addRenderableWidget(Button.builder(Component.literal(this.maximized ? "Verkleinern" : "Maximieren"), b -> toggleMaximized())
-                .bounds(maximizeX, this.height - 34, maximizeW, 20).build());
+        int iconSize = 24;
+        int maxX = this.maximized ? Math.max(0, this.width - iconSize - 6) : Math.max(0, this.width - iconSize - 10);
+        int maxY = this.maximized ? 6 : this.height - 34;
+        this.maximizeButton = Button.builder(Component.literal(""), b -> toggleMaximized())
+                .bounds(maxX, maxY, iconSize, iconSize).build();
+        this.addRenderableWidget(this.maximizeButton);
     }
 
     private void toggleMaximized() {
@@ -175,7 +177,8 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor e, int mx, int my, float pt) {
-        super.extractRenderState(e, mx, my, pt);
+        // Draw the image first so the widgets (including the overlay toggle)
+        // stay on top even when the image fills the whole screen.
         int areaTop = this.maximized ? 0 : 32;
         int areaBottom = this.maximized ? this.height : this.height - (this.parts.length > 1 ? 176 : 132);
         int maxW = this.maximized ? Math.max(1, this.width) : Math.max(64, this.width - 40);
@@ -185,6 +188,13 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             renderPattern(e, areaTop, maxW, maxH);
         } else {
             renderSingle(e, this.parts[0], areaTop, maxW, maxH);
+        }
+        super.extractRenderState(e, mx, my, pt);
+        if (this.maximizeButton != null) {
+            Identifier icon = this.maximized ? MenuViewerIcons.minimize() : MenuViewerIcons.maximize();
+            e.blit(RenderPipelines.GUI_TEXTURED, icon,
+                    this.maximizeButton.getX() + 4, this.maximizeButton.getY() + 4,
+                    0.0F, 0.0F, 16, 16, 32, 32, 32, 32);
         }
         if (!this.maximized) e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
                 this.width / 2, this.height - (this.parts.length > 1 ? 104 : 98), 0xFFAAAAAA);
