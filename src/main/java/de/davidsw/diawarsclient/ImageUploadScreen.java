@@ -147,17 +147,17 @@ public class ImageUploadScreen extends Screen {
         int buttonX = (this.width - rowWidth) / 2;
         int buttonY = this.height - 30;
         int cursor = buttonX;
-        this.addRenderableWidget(Button.builder(Component.literal("Schließen"),
-                button -> this.closeDialog())
-                .bounds(cursor, buttonY, buttons[0], 20).build());
-        cursor += buttons[0] + buttons[buttonCount];
         if (hasBack) {
             this.backButton = Button.builder(Component.literal("Zurück"),
                     button -> this.openImageList())
-                    .bounds(cursor, buttonY, buttons[1], 20).build();
+                    .bounds(cursor, buttonY, buttons[0], 20).build();
             this.addRenderableWidget(this.backButton);
-            cursor += buttons[1] + buttons[buttonCount];
+            cursor += buttons[0] + buttons[buttonCount];
         }
+        this.addRenderableWidget(Button.builder(Component.literal("Schließen"),
+                button -> this.closeDialog())
+                .bounds(cursor, buttonY, buttons[hasBack ? 1 : 0], 20).build());
+        cursor += buttons[hasBack ? 1 : 0] + buttons[buttonCount];
         this.uploadButton = Button.builder(Component.literal("Weiter"),
                 button -> this.onUpload())
                 .bounds(cursor, buttonY, buttons[buttonCount - 1], 20).build();

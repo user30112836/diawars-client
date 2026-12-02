@@ -26,6 +26,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private EditBox renameBox;
     private String renameValue;
     private Button maximizeButton;
+    private Button minimizeButton;
 
     public MenuImageViewerScreen(String file, String label, int mapId, String[][] parts, int patternRows, int patternCols, Screen parent) {
         super(label.length() > 40 ? label.substring(0, 37) + "..." : label, parent);
@@ -138,9 +139,17 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         int iconSize = 24;
         int maxX = Math.max(0, this.width - iconSize - 10);
         int maxY = Math.max(0, this.height - iconSize - 10);
-        this.maximizeButton = Button.builder(Component.literal(""), b -> toggleMaximized())
-                .bounds(maxX, maxY, iconSize, iconSize).build();
-        this.addRenderableWidget(this.maximizeButton);
+        this.maximizeButton = null;
+        this.minimizeButton = null;
+        if (this.maximized) {
+            this.minimizeButton = Button.builder(Component.literal(""), b -> toggleMaximized())
+                    .bounds(maxX, maxY, iconSize, iconSize).build();
+            this.addRenderableWidget(this.minimizeButton);
+        } else {
+            this.maximizeButton = Button.builder(Component.literal(""), b -> toggleMaximized())
+                    .bounds(maxX, maxY, iconSize, iconSize).build();
+            this.addRenderableWidget(this.maximizeButton);
+        }
     }
 
     private void toggleMaximized() {
@@ -196,9 +205,9 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         if (this.maximized) {
             // Only the toggle is visible in maximized mode. It is drawn after
             // the image, so the layering stays above the full-screen picture.
-            if (this.maximizeButton != null) {
-                int x = this.maximizeButton.getX();
-                int y = this.maximizeButton.getY();
+            if (this.minimizeButton != null) {
+                int x = this.minimizeButton.getX();
+                int y = this.minimizeButton.getY();
                 e.fill(x, y, x + 24, y + 24, 0x90000000);
                 Identifier icon = MenuViewerIcons.minimize();
                 e.blit(RenderPipelines.GUI_TEXTURED, icon, x + 4, y + 4,
