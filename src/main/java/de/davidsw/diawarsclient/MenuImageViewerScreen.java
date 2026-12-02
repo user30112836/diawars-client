@@ -35,7 +35,11 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                 ? new String[][]{{file, String.valueOf(mapId), "1"}} : parts;
         this.patternRows = patternRows;
         this.patternCols = patternCols;
-        this.selected = new boolean[this.parts.length];
+        int maxNo = 1;
+        for (int i = 0; i < this.parts.length; i++) {
+            maxNo = Math.max(maxNo, parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1));
+        }
+        this.selected = new boolean[maxNo + 1]; // indexed by part number, not array position
         java.util.Arrays.fill(this.selected, true);
         this.renameValue = this.label;
     }
@@ -69,11 +73,12 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             for (int i = 0; i < this.parts.length && i < 16; i++) {
                 int col = i % perRow;
                 int row = i / perRow;
-                final int index = i;
+                int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+                final int index = no < this.selected.length ? no : 0;
                 int bx = center - (Math.min(perRow, this.parts.length - row * perRow) * 24) / 2 + col * 24;
                 int by = this.height - 146 + row * 22;
-                Component label = Component.literal(String.valueOf(i + 1))
-                        .withStyle(this.selected[i] ? ChatFormatting.GREEN : ChatFormatting.GRAY);
+                Component label = Component.literal(String.valueOf(no))
+                        .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY);
                 this.addRenderableWidget(Button.builder(label, b -> {
                     this.selected[index] = !this.selected[index];
                     this.init();
@@ -116,7 +121,8 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
 
             java.util.List<String[]> chosen = new java.util.ArrayList<>();
             for (int i = 0; i < this.parts.length; i++) {
-                if (i >= this.selected.length || this.selected[i]) chosen.add(this.parts[i]);
+                int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+                if (no >= this.selected.length || this.selected[no]) chosen.add(this.parts[i]);
             }
             final String[][] chosenParts = chosen.toArray(new String[0][]);
             this.addRenderableWidget(Button.builder(Component.literal("Bild erhalten"), b ->
@@ -251,7 +257,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                 } else {
                     e.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, 0xFF333333);
                 }
-                boolean isSelected = no - 1 < this.selected.length && this.selected[no - 1];
+                boolean isSelected = no < this.selected.length && this.selected[no];
                 if (!isSelected) {
                     e.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, 0x99000000);
                     if (cell >= 12) e.centeredText(this.font, Component.literal("×"), x + cell / 2, y + (cell - this.font.lineHeight) / 2, 0xFFFFFFFF);

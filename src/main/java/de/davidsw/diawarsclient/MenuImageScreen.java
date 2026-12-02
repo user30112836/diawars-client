@@ -183,7 +183,11 @@ public class MenuImageScreen extends MenuBaseScreen {
         super.extractRenderState(e, mx, my, pt);
         for (ImageRow row : rows) {
             drawPreview(e, row);
-            String suffix = row.group() && row.parts().length > 0 ? " [" + row.parts().length + "]" : "";
+            String suffix = "";
+            if (row.group() && row.parts().length > 0) {
+                int sections = Math.max(1, row.patternRows()) * Math.max(1, row.patternCols());
+                suffix = " [" + row.parts().length + (sections > row.parts().length ? "/" + sections : "") + "]";
+            }
             int suffixW = this.font.width(suffix);
             e.text(this.font, Component.literal(cut(row.label(), Math.max(8, row.nameW() - suffixW)) + suffix),
                     row.nameX(), row.y() + (row.height() - this.font.lineHeight) / 2, 0xFFFFFFFF);
