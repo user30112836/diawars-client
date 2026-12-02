@@ -10,11 +10,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -39,7 +35,6 @@ public class ImageUploadScreen extends Screen {
     private EditBox pathField;
     private EditBox nameField;
     private Button uploadButton;
-    private Button refreshButton;
     private Button backButton;
     private Button gameFolderButton;
     private Button picturesButton;
@@ -128,12 +123,6 @@ public class ImageUploadScreen extends Screen {
         this.statusLine = new StringWidget(margin, y, this.width - margin * 2, 12,
                 Component.literal(""), this.font);
         this.addRenderableWidget(this.statusLine);
-
-        // Refresh moved to an icon button in the upper-left corner.
-        this.refreshButton = Button.builder(Component.literal(""),
-                button -> this.refreshList())
-                .bounds(4, 4, 20, 20).build();
-        this.addRenderableWidget(this.refreshButton);
 
         // Scale the button row down on narrow GUI widths (see UiFit).
         boolean hasBack = true;
@@ -252,9 +241,6 @@ public class ImageUploadScreen extends Screen {
         // throws "Can only blur once per frame".
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
         extractor.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
-        if (this.refreshButton != null) {
-            extractor.item(refreshIcon(), this.refreshButton.getX() + 2, this.refreshButton.getY() + 2);
-        }
     }
 
     @Override
@@ -333,15 +319,6 @@ public class ImageUploadScreen extends Screen {
             tail = tail.substring(1);
         }
         return "..." + tail;
-    }
-
-    private static ItemStack refreshIcon() {
-        try {
-            return BuiltInRegistries.ITEM.getOptional(Identifier.fromNamespaceAndPath("minecraft", "clock"))
-                    .map(ItemStack::new).orElseGet(() -> new ItemStack(Items.CLOCK));
-        } catch (Exception e) {
-            return new ItemStack(Items.CLOCK);
-        }
     }
 
     private boolean canSendNow() {
