@@ -202,24 +202,15 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         } else {
             renderSingle(e, this.parts[0], areaTop, maxW, maxH);
         }
-        if (this.maximized) {
-            // Only the toggle is visible in maximized mode. It is drawn after
-            // the image, so the layering stays above the full-screen picture.
-            if (this.minimizeButton != null) {
-                int x = this.minimizeButton.getX();
-                int y = this.minimizeButton.getY();
-                e.fill(x, y, x + 24, y + 24, 0x90000000);
-                Identifier icon = MenuViewerIcons.minimize();
-                e.blit(RenderPipelines.GUI_TEXTURED, icon, x + 4, y + 4,
-                        0.0F, 0.0F, 16, 16, 32, 32, 32, 32);
-            }
-            return;
-        }
+        // One identical rendering path for both states: image first, then normal
+        // widget rendering, then the icon. This keeps Button chrome, hover,
+        // active state and layering exactly the same; only the icon differs.
         super.extractRenderState(e, mx, my, pt);
-        if (this.maximizeButton != null) {
-            Identifier icon = MenuViewerIcons.maximize();
+        Button toggle = this.maximized ? this.minimizeButton : this.maximizeButton;
+        if (toggle != null) {
+            Identifier icon = this.maximized ? MenuViewerIcons.minimize() : MenuViewerIcons.maximize();
             e.blit(RenderPipelines.GUI_TEXTURED, icon,
-                    this.maximizeButton.getX() + 4, this.maximizeButton.getY() + 4,
+                    toggle.getX() + 4, toggle.getY() + 4,
                     0.0F, 0.0F, 16, 16, 32, 32, 32, 32);
         }
         if (!this.maximized) e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
