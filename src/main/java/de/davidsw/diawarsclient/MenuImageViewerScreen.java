@@ -87,26 +87,30 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             }
         }
 
-        this.countBox = new EditBox(this.font, controlsX, controlsY, fieldW, 20, Component.literal(""));
-        this.countBox.setMaxLength(2);
-        this.countBox.setValue(this.countValue);
-        this.countBox.setResponder(value -> {
-            StringBuilder digits = new StringBuilder();
-            for (char c : value.toCharArray()) {
-                if (Character.isDigit(c) && digits.length() < 2) digits.append(c);
-            }
-            String clean;
-            if (digits.length() == 0) {
-                clean = ""; // allow clearing the field while editing
-            } else {
-                int amount = Integer.parseInt(digits.toString());
-                clean = String.valueOf(Math.max(1, Math.min(64, amount)));
-            }
-            this.countValue = clean;
-            if (!clean.equals(value)) this.countBox.setValue(clean);
-        });
-        this.countBox.visible = !this.maximized;
-        this.addRenderableWidget(this.countBox);
+        if (!this.maximized) {
+            this.countBox = new EditBox(this.font, controlsX, controlsY, fieldW, 20, Component.literal(""));
+            this.countBox.setMaxLength(2);
+            this.countBox.setValue(this.countValue);
+            this.countBox.setResponder(value -> {
+                StringBuilder digits = new StringBuilder();
+                for (char c : value.toCharArray()) {
+                    if (Character.isDigit(c) && digits.length() < 2) digits.append(c);
+                }
+                String clean;
+                if (digits.length() == 0) {
+                    clean = ""; // allow clearing the field while editing
+                } else {
+                    int amount = Integer.parseInt(digits.toString());
+                    clean = String.valueOf(Math.max(1, Math.min(64, amount)));
+                }
+                this.countValue = clean;
+                if (!clean.equals(value)) this.countBox.setValue(clean);
+            });
+            this.addRenderableWidget(this.countBox);
+        } else {
+            this.countBox = null;
+            this.renameBox = null;
+        }
 
         if (!this.maximized) {
             int renameY = this.height - (this.parts.length > 1 ? 66 : 60);
@@ -130,10 +134,10 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                     giveFiles(chosenParts))
                     .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
         }
-        addBackButton(this.height - 34);
+        if (!this.maximized) addBackButton(this.height - 34);
         int iconSize = 24;
-        int maxX = this.maximized ? Math.max(0, this.width - iconSize - 6) : Math.max(0, this.width - iconSize - 10);
-        int maxY = this.maximized ? 6 : this.height - 34;
+        int maxX = Math.max(0, this.width - iconSize - 10);
+        int maxY = Math.max(0, this.height - iconSize - 10);
         this.maximizeButton = Button.builder(Component.literal(""), b -> toggleMaximized())
                 .bounds(maxX, maxY, iconSize, iconSize).build();
         this.addRenderableWidget(this.maximizeButton);
@@ -189,9 +193,22 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         } else {
             renderSingle(e, this.parts[0], areaTop, maxW, maxH);
         }
+        if (this.maximized) {
+            // Only the toggle is visible in maximized mode. It is drawn after
+            // the image, so the layering stays above the full-screen picture.
+            if (this.maximizeButton != null) {
+                int x = this.maximizeButton.getX();
+                int y = this.maximizeButton.getY();
+                e.fill(x, y, x + 24, y + 24, 0x90000000);
+                Identifier icon = MenuViewerIcons.minimize();
+                e.blit(RenderPipelines.GUI_TEXTURED, icon, x + 4, y + 4,
+                        0.0F, 0.0F, 16, 16, 32, 32, 32, 32);
+            }
+            return;
+        }
         super.extractRenderState(e, mx, my, pt);
         if (this.maximizeButton != null) {
-            Identifier icon = this.maximized ? MenuViewerIcons.minimize() : MenuViewerIcons.maximize();
+            Identifier icon = MenuViewerIcons.maximize();
             e.blit(RenderPipelines.GUI_TEXTURED, icon,
                     this.maximizeButton.getX() + 4, this.maximizeButton.getY() + 4,
                     0.0F, 0.0F, 16, 16, 32, 32, 32, 32);
