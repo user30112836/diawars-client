@@ -15,10 +15,19 @@ public final class MenuScreens {
     public static void open(Minecraft client, String json) {
         if (client == null) return;
         String screen = "main";
+        String target = "";
         try {
             JsonObject doc = GSON.fromJson(json, JsonObject.class);
-            if (doc != null && doc.has("screen") && doc.get("screen").isJsonPrimitive()) {
-                screen = doc.get("screen").getAsString();
+            if (doc != null) {
+                if (doc.has("screen") && doc.get("screen").isJsonPrimitive()) {
+                    screen = doc.get("screen").getAsString();
+                }
+                // Routing: a sender may tell the menu where to open. `target`
+                // (alias `route`) is the in-screen destination; `screen` picks
+                // the (separate, still-kept) screen to show.
+                target = stringOf(doc, "target");
+                if (target.isEmpty()) target = stringOf(doc, "route");
+                if (target.isEmpty()) target = stringOf(doc, "filter");
             }
         } catch (Exception ignored) {
         }
@@ -34,8 +43,52 @@ public final class MenuScreens {
             // Keep navigation stack when moving between menu screens.
             parent = base;
         }
-        Screen target = create(screen, "", parent);
-        client.gui.setScreen(target);
+        // `diawars:menu_open` with a dialog screen (`image_upload`, `report`, ...)
+        // opens the existing separate screen, routed, instead of a bespoke channel.
+        if (isImageUpload(screen)) {
+            openImageUpload(client, parent, target);
+            return;
+        }
+        if (isReport(screen)) {
+            openReport(client, parent, json);
+            return;
+        }
+        Screen targetScreen = create(screen, target, parent);
+        client.gui.setScreen(targetScreen);
+    }
+
+    private static boolean isReport(String screen) {
+        return switch (screen) {
+            case "report", "report_dialog", "report-dialog" -> true;
+            default -> false;
+        };
+    }
+
+    /** Opens the separate report dialog, routed onto the current menu. */
+    private static void openReport(Minecraft client, Screen parent, String json) {
+        ReportDialogScreen reportScreen = ReportDialogScreen.parseOrNull(json);
+        if (reportScreen == null) return;
+        reportScreen.setParent(parent);
+        client.gui.setScreen(reportScreen);
+    }
+
+    private static boolean isImageUpload(String screen) {
+        return switch (screen) {
+            case "image_upload", "image-upload", "upload", "image_upload_screen" -> true;
+            default -> false;
+        };
+    }
+
+    /** Opens the separate image-upload dialog, routed onto the current menu. */
+    private static void openImageUpload(Minecraft client, Screen parent, String target) {
+        ImageUploadScreen uploadScreen = new ImageUploadScreen();
+        uploadScreen.setParent(parent);
+        if (target != null && !target.isBlank()) uploadScreen.setInitialName(target);
+        client.gui.setScreen(uploadScreen);
+    }
+
+    private static String stringOf(JsonObject doc, String key) {
+        return doc.has(key) && doc.get(key).isJsonPrimitive() ? doc.get(key).getAsString() : "";
     }
 
     private static Screen create(String screen, String filter, Screen parent) {

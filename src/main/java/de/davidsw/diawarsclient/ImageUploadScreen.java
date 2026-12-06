@@ -55,6 +55,18 @@ public class ImageUploadScreen extends Screen {
     public void setParent(Screen parent) {
         this.parent = parent;
     }
+    public void setParent(Screen parent) {
+        this.parent = parent;
+    }
+
+    /** Optional upload name pre-filled from a routed `target` (diawars:menu_open). */
+    private String initialName = "";
+
+    /** Sets a routed target; used as the pre-filled upload name when present. */
+    public void setInitialName(String name) {
+        this.initialName = name == null ? "" : name;
+    }
+
     private boolean wasSending;
 
     public ImageUploadScreen() {
@@ -68,7 +80,7 @@ public class ImageUploadScreen extends Screen {
             this.folder = gameFolder;
         }
         String savedPath = this.pathField != null ? this.pathField.getValue() : "";
-        String savedName = this.nameField != null ? this.nameField.getValue() : "";
+        String savedName = this.nameField != null ? this.nameField.getValue() : this.initialName;
         boolean savedNameTouched = this.nameTouched;
         this.clearWidgets();
 
