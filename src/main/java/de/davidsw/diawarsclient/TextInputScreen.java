@@ -55,10 +55,14 @@ public class TextInputScreen extends Screen {
             if (doc == null) {
                 return null;
             }
-            String command = stringOrDefault(doc, "command", "").trim();
-            if (command.isEmpty()) {
+            String rawCommand = stringOrDefault(doc, "command", "");
+            if (rawCommand.isBlank()) {
                 return null;
             }
+            // Keep a trailing space: the prefix and typed text are concatenated
+            // in onSubmit, e.g. "bug report " + text. trim() would produce
+            // "bug reporttext", which the server cannot parse.
+            String command = rawCommand.stripLeading();
             String title = stringOrDefault(doc, "title", "").trim();
             String label = stringOrDefault(doc, "label", "").trim();
             String hint = stringOrDefault(doc, "hint", "").trim();
@@ -142,6 +146,17 @@ public class TextInputScreen extends Screen {
         this.updateSendButton();
     }
 
+    /**
+     * Command prefix guaranteed to end in a space when non-empty, so the
+     * typed text lands as a separate argument.
+     */
+    private String separatedCommand() {
+        if (this.command.isEmpty() || Character.isWhitespace(this.command.charAt(this.command.length() - 1))) {
+            return this.command;
+        }
+        return this.command + " ";
+    }
+
     private void onSubmit() {
         String value = this.input.getValue().trim();
         if (value.isEmpty()) {
@@ -149,7 +164,7 @@ public class TextInputScreen extends Screen {
         }
         try {
             if (this.minecraft.getConnection() != null) {
-                this.minecraft.getConnection().sendCommand(this.command + value);
+                this.minecraft.getConnection().sendCommand(separatedCommand() + value);
             }
         } catch (Exception e) {
             LogUtils.getLogger().warn("Failed to send text input command.", e);
