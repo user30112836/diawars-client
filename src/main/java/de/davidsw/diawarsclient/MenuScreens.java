@@ -57,6 +57,10 @@ public final class MenuScreens {
             openReport(client, parent, json);
             return;
         }
+        if ("client".equals(screen)) {
+            // Explicitly switching to the client-mod menu clears the inventory preference.
+            MenuPreferences.setUseInventoryMenu(false);
+        }
         Screen targetScreen = create(screen, target, parent);
         client.gui.setScreen(targetScreen);
     }

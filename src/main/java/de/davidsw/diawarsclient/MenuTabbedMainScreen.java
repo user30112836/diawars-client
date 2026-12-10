@@ -32,6 +32,8 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     private static final int BUTTON_HEIGHT = 20;
     private static final int GAP = 4;
     private static final int REFETCH_TICKS = 40;
+    /** Client-side button id; opens {@link MenuClientSettingsScreen}. Not provided by the server. */
+    private static final String CLIENT_MENU_SETTINGS_ID = "menu_settings";
 
     private enum MainTab {
         UEBERSICHT("Übersicht", Set.of("images", "vault", "events")),
@@ -186,6 +188,10 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         buttons.sort(Comparator.comparingInt(b -> getInt(b, "slot", 0)));
 
         List<JsonObject> visible = filteredButtons(buttons, activeTab);
+        if (activeTab == MainTab.EINSTELLUNGEN) {
+            // Client-side menu configuration (not a server-provided button).
+            visible.add(clientMenuSettingsButton());
+        }
         int total = visible.size();
 
         int buttonWidth = Math.max(1, Math.min(220, this.width - margin * 2));
@@ -257,7 +263,21 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         }
     }
 
+    /** Synthetic settings-tab button opening the client-side menu configuration. */
+    private static JsonObject clientMenuSettingsButton() {
+        JsonObject btn = new JsonObject();
+        btn.addProperty("id", CLIENT_MENU_SETTINGS_ID);
+        btn.addProperty("menu", "client");
+        btn.addProperty("label", "Menü-Einstellungen");
+        btn.addProperty("icon", "compass");
+        return btn;
+    }
+
     protected void onButton(String menu, String id) {
+        if (CLIENT_MENU_SETTINGS_ID.equals(id)) {
+            this.openChild(new MenuClientSettingsScreen(this));
+            return;
+        }
         JsonObject action = new JsonObject();
         action.addProperty("menu", menu);
         action.addProperty("action", "click");
