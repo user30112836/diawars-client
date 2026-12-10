@@ -15,6 +15,16 @@ import java.util.List;
 
 /** Gallery table: preview | name | give map | view large, with page navigation. */
 public class MenuImageScreen extends MenuBaseScreen {
+    // List geometry: rows start just below the header line and may extend
+    // to 44px above the bottom edge (the page selector sits at height-28,
+    // the upload "+" button occupies the bottom-right corner from
+    // height-40). init() derives the server page size from these constants
+    // so the server never sends more (or fewer) entries than fit.
+    private static final int ROW_TOP = 44;
+    private static final int ROW_STRIDE = 50;
+    private static final int ROW_HEIGHT = 46;
+    private static final int ROW_BOTTOM_RESERVE = 44;
+
     private record ImageRow(String file, String label, int mapId, boolean group,
                             String[][] parts, int patternRows, int patternCols,
                             int x, int y, int width, int height,
@@ -26,16 +36,32 @@ public class MenuImageScreen extends MenuBaseScreen {
     private int refetchIn = 40;
     private final List<ImageRow> rows = new ArrayList<>();
 
-    public MenuImageScreen(Screen parent) { super("Bilder", parent); }
+    public MenuImageScreen(Screen parent) { super("Bilder", withMainParent(parent)); }
+
+    /**
+     * The gallery always needs a way back to the client main menu. Callers
+     * that hand us a null parent (the upload dialog opened by command or
+     * from the inventory menu, or a menu_open without a current menu
+     * screen) would otherwise leave it with only the close button, because
+     * {@code addBackButton} adds the back arrow only when a parent exists.
+     */
+    private static Screen withMainParent(Screen parent) {
+        return parent != null ? parent : new MenuTabbedMainScreen(null);
+    }
 
     @Override
     protected void init() {
         this.clearWidgets();
         this.clearIcons();
         this.rows.clear();
+        // Re-entering the screen (e.g. back from the image-upload dialog):
+        // force a full re-render so the back button is re-added instead of
+        // being skipped by the "same data" check in tick().
+        this.lastData = null;
         // Handshake: tell the server how many rows fit this GUI size, so it
         // sends exactly that many images for this page (no scrolling needed).
-        int fitRows = Math.max(1, (this.height - 68 - 66 + 4) / 50);
+        int fitRows = Math.max(1, (this.height - ROW_TOP - ROW_BOTTOM_RESERVE
+                + (ROW_STRIDE - ROW_HEIGHT)) / ROW_STRIDE);
         MenuCache.pageSize(fitRows);
         MenuCache.fetch("image", String.valueOf(page));
         render(MenuCache.get("image", String.valueOf(page)));
@@ -49,17 +75,29 @@ public class MenuImageScreen extends MenuBaseScreen {
         }
         JsonObject d = MenuCache.get("image", String.valueOf(page));
         if (d != null && d != lastData) {
-            lastData = d;
             this.clearWidgets();
             this.clearIcons();
             this.rows.clear();
             render(d);
+            // Only cache after a successful render, so a transient
+            // failure re-renders (and re-adds the back button) next tick.
+            this.lastData = d;
         }
     }
 
     private void render(JsonObject data) {
-        if (data == null) { addBackButton(this.height - 34); return; }
-        if (data.has("error") && data.get("error").isJsonPrimitive()) { addBackButton(this.height - 34); return; }
+        try {
+            renderBody(data);
+        } finally {
+            // Back + close must always be present, even if rendering the
+            // list itself throws.
+            addBackButton(this.height - 34);
+        }
+    }
+
+    private void renderBody(JsonObject data) {
+        if (data == null) return;
+        if (data.has("error") && data.get("error").isJsonPrimitive()) return;
         page = getInt(data, "page", page);
         int totalPages = getInt(data, "totalPages", 1);
         int uploadCount = getInt(data, "count", 0);
@@ -120,14 +158,14 @@ public class MenuImageScreen extends MenuBaseScreen {
             entries.add(new Parsed(label, file, mapId, group, parts, pRows, pCols));
         }
 
-        int top = 68;
-        int bottom = this.height - 66;
+        int top = ROW_TOP;
+        int bottom = this.height - ROW_BOTTOM_RESERVE;
 
         for (int i = 0; i < entries.size(); i++) {
-            int y = top + i * 50;
-            if (y + 46 > bottom) break;
+            int y = top + i * ROW_STRIDE;
+            if (y + ROW_HEIGHT > bottom) break;
             Parsed e = entries.get(i);
-            int buttonY = y + (46 - 20) / 2;
+            int buttonY = y + (ROW_HEIGHT - 20) / 2;
 
             Button give = Button.builder(Component.literal("Erhalten"), b -> {
                 JsonObject o = new JsonObject();
@@ -148,7 +186,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             this.addRenderableWidget(give);
             this.addRenderableWidget(view);
             rows.add(new ImageRow(e.file(), e.label(), e.mapId(), e.group(), e.parts(), e.patternRows(), e.patternCols(),
-                    x, y, tableW, 46, nameX, nameW, giveX, viewX, buttonY));
+                    x, y, tableW, ROW_HEIGHT, nameX, nameW, giveX, viewX, buttonY));
             if (e.group()) {
                 for (String[] part : e.parts()) MenuPreviewCache.request(this.minecraft, part[0]);
             } else {
@@ -156,17 +194,19 @@ public class MenuImageScreen extends MenuBaseScreen {
             }
         }
 
-        int navY = this.height - 58;
-        int navW = 90; int navGap = 8; int nx = (this.width - navW * 2 - navGap) / 2;
-        Button prev = Button.builder(Component.literal("◄ Zurück"), p -> changePage(-1))
+        // Page selector like PlaytimeScreen: small </> buttons with the
+        // page number between them (drawn in extractRenderState).
+        int navY = this.height - 28;
+        int navW = 24; int navGap = 6; int labelW = 48;
+        int nx = (this.width - (navW * 2 + navGap * 2 + labelW)) / 2;
+        Button prev = Button.builder(Component.literal("<"), p -> changePage(-1))
                 .bounds(nx, navY, navW, 20).build();
         prev.active = page > 0;
-        Button next = Button.builder(Component.literal("Weiter ►"), p -> changePage(1))
-                .bounds(nx + navW + navGap, navY, navW, 20).build();
+        Button next = Button.builder(Component.literal(">"), p -> changePage(1))
+                .bounds(nx + navW + navGap + labelW + navGap, navY, navW, 20).build();
         next.active = page < totalPages - 1;
         this.addRenderableWidget(prev);
         this.addRenderableWidget(next);
-        addBackButton(this.height - 34);
     }
 
     private void changePage(int delta) {
@@ -210,11 +250,13 @@ public class MenuImageScreen extends MenuBaseScreen {
         int totalPages = getInt(data, "totalPages", 1);
         int count = getInt(data, "count", 0);
         int limit = getInt(data, "limit", 0);
-        e.centeredText(this.font, Component.literal("Seite " + (page + 1) + "/" + totalPages + " - " + count + "/" + limit + " Bilder"),
+        e.centeredText(this.font, Component.literal(count + "/" + limit + " Bilder"),
                 this.width / 2, 27, 0xFFAAAAAA);
+        e.centeredText(this.font, Component.literal((page + 1) + "/" + totalPages),
+                this.width / 2, this.height - 28 + 6, 0xFFAAAAAA);
         if (count == 0) {
             e.centeredText(this.font, Component.literal("Noch keine Bilder hochgeladen"),
-                    this.width / 2, 70, 0xFFAAAAAA);
+                    this.width / 2, ROW_TOP + 8, 0xFFAAAAAA);
         }
     }
 

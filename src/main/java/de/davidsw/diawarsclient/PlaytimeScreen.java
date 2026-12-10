@@ -49,6 +49,8 @@ public class PlaytimeScreen extends Screen {
     private List<Button> tabButtons = List.of();
     private Button prevButton;
     private Button nextButton;
+    /** Centre x of the page-number slot between the paging buttons. */
+    private int pageLabelCenterX;
     private Button backButton;
     private Screen parent;
 
@@ -216,9 +218,9 @@ public class PlaytimeScreen extends Screen {
                 || (this.view == View.SESSION_DETAIL && selectedSession != null && !selectedSession.segments().isEmpty());
         List<Integer> bottomWidths = new ArrayList<>();
         if (this.view == View.SESSION_DETAIL) bottomWidths.add(80); // back to the session list
-        bottomWidths.add(90); // client menu
         if (showPaging) {
             bottomWidths.add(24); // previous page
+            bottomWidths.add(48); // page number between the buttons
             bottomWidths.add(24); // next page
         }
         int count = bottomWidths.size();
@@ -238,12 +240,14 @@ public class PlaytimeScreen extends Screen {
                 this.init();
             });
         }
-        bottomButton(row, gap, rowW, index++, "Zum Menü",
-                b -> MenuScreens.openClientMenu(this.minecraft, this.parent));
         if (showPaging) {
             this.prevButton = bottomButton(row, gap, rowW, index++, "<", b -> {
                 if (this.page > 0) { this.page--; this.init(); }
             });
+            int labelIndex = index++;
+            int labelX = (this.width - rowW) / 2;
+            for (int i = 0; i < labelIndex; i++) labelX += row[i] + gap;
+            this.pageLabelCenterX = labelX + row[labelIndex] / 2;
             this.nextButton = bottomButton(row, gap, rowW, index++, ">", b -> {
                 if (this.page < maxPage()) { this.page++; this.init(); }
             });
@@ -251,7 +255,10 @@ public class PlaytimeScreen extends Screen {
             this.prevButton = null;
             this.nextButton = null;
         }
-        // Close lives in the upper-left corner as an X; see CloseButton.
+        // Back lives in the upper-left corner as an icon; see CloseButton.
+        this.addRenderableWidget(CloseButton.createBack(
+                b -> MenuScreens.openClientMenu(this.minecraft, this.parent)));
+        // Close lives in the upper-right corner as a close icon; see CloseButton.
         this.addRenderableWidget(CloseButton.createClose());
 
         updatePagingButtons();
@@ -335,8 +342,9 @@ public class PlaytimeScreen extends Screen {
 
         int max = maxPage();
         if (this.prevButton != null) {
+            // Page number between the </> buttons, in the same row.
             extractor.centeredText(this.font, Component.literal((page + 1) + "/" + (max + 1)),
-                    center, this.height - 44, 0xFFAAAAAA);
+                    this.pageLabelCenterX, this.height - 28 + 6, 0xFFAAAAAA);
         }
     }
 
