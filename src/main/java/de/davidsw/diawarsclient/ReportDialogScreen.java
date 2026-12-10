@@ -123,20 +123,16 @@ public class ReportDialogScreen extends Screen {
         this.handImageBox.active = this.handImageAvailable;
         this.addRenderableWidget(this.handImageBox);
 
-        int[] row = UiFit.fit(new int[]{110, 110, 110}, 8, Math.max(40, this.width - 40), 60, 4);
-        int gap = row[3];
-        int rowW = row[0] + row[1] + row[2] + gap * 2;
-        int buttonX = (this.width - rowW) / 2;
+        int[] row = UiFit.fit(new int[]{110}, 8, Math.max(40, this.width - 40), 60, 4);
+        int buttonX = (this.width - row[0]) / 2;
         int buttonY = this.height - 30;
-        this.addRenderableWidget(Button.builder(Component.literal("Zum Menü"),
-                button -> MenuScreens.openClientMenu(this.minecraft, this.parent))
-                .bounds(buttonX, buttonY, row[0], 20).build());
         this.sendButton = Button.builder(Component.literal("Senden"),
-                button -> this.onSubmit()).bounds(buttonX + row[0] + gap, buttonY, row[1], 20).build();
+                button -> this.onSubmit()).bounds(buttonX, buttonY, row[0], 20).build();
         this.addRenderableWidget(this.sendButton);
-        this.addRenderableWidget(Button.builder(Component.literal("Abbrechen"),
-                button -> this.onClose()).bounds(buttonX + row[0] + row[1] + gap * 2, buttonY, row[2], 20).build());
-        // Close lives in the upper-left corner as an X; see CloseButton.
+        // Back lives in the upper-left corner as an icon; see CloseButton.
+        this.addRenderableWidget(CloseButton.createBack(
+                button -> MenuScreens.openClientMenu(this.minecraft, this.parent)));
+        // Close lives in the upper-right corner as a close icon; see CloseButton.
         this.addRenderableWidget(CloseButton.createClose());
 
         this.updateSendButton();

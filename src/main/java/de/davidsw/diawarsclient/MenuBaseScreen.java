@@ -50,23 +50,20 @@ public abstract class MenuBaseScreen extends Screen {
     }
 
     /**
-     * Adds the upper-left {@link CloseButton close X} (always) plus, when
-     * there is a parent, a bottom "Zurück" button at {@code y}. Replaces
-     * the old bottom "Schließen" button; a screen with no parent only gets
-     * the X.
+     * Adds the upper-right {@link CloseButton close} icon (always) plus, when
+     * there is a parent, an upper-left {@link CloseButton back} icon. Replaces
+     * the old bottom "Schließen"/"Zurück" buttons. {@code y} is ignored; both
+     * icons live in the top corners.
      */
     protected void addBackButton(int y) {
         addCloseButton();
         if (this.parent == null) {
             return;
         }
-        int width = Math.max(1, Math.min(120, this.width - margin * 2));
-        int x = (this.width - width) / 2;
-        this.addRenderableWidget(Button.builder(Component.literal("Zurück"),
-                b -> this.onClose()).bounds(x, y, width, 20).build());
+        this.addRenderableWidget(CloseButton.createBack(b -> this.onClose()));
     }
 
-    /** Adds the small X close button in the upper-left corner. */
+    /** Adds the small close icon in the upper-right corner. */
     protected void addCloseButton() {
         this.addRenderableWidget(CloseButton.createClose());
     }

@@ -12,8 +12,9 @@ import java.util.List;
  * Confirmation dialog for the Self-kill button in the client menu.
  *
  * <p>Without this dialog a single click on the menu button kills the player.
- * The menu action is held here until the player confirms it; cancelling (or
- * Esc) only returns to the menu. The server still checks the fight state when
+ * The menu action is held here until the player confirms it; cancelling via
+ * the upper-left back arrow (or Esc) only returns to the menu. The server
+ * still checks the fight state when
  * the action finally arrives.</p>
  */
 public class SelfKillConfirmScreen extends Screen {
@@ -35,15 +36,14 @@ public class SelfKillConfirmScreen extends Screen {
     @Override
     protected void init() {
         this.clearWidgets();
-        int[] row = UiFit.fit(new int[]{130, 110}, 8, Math.max(40, this.width - 40), 60, 4);
-        int gap = row[2];
-        int rowW = row[0] + gap + row[1];
-        int x = (this.width - rowW) / 2;
+        int[] row = UiFit.fit(new int[]{130}, 8, Math.max(40, this.width - 40), 60, 4);
+        int x = (this.width - row[0]) / 2;
         int y = this.height - 30;
         this.addRenderableWidget(Button.builder(Component.literal("Ja, selbst killen"),
                 button -> this.confirm()).bounds(x, y, row[0], 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("Abbrechen"),
-                button -> this.onClose()).bounds(x + row[0] + gap, y, row[1], 20).build());
+        // Back lives in the upper-left corner as an icon; see CloseButton.
+        this.addRenderableWidget(CloseButton.createBack(button -> this.onClose()));
+        // Close lives in the upper-right corner as a close icon; see CloseButton.
         this.addRenderableWidget(CloseButton.createClose());
     }
 

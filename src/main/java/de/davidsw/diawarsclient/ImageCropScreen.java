@@ -165,7 +165,7 @@ public class ImageCropScreen extends Screen {
                 .bounds(buttonX + (smallWidth + gap) * 2 + (buttonWidth + gap) * 2, buttonY, bottom[4], 20).build();
         this.addRenderableWidget(this.confirmButton);
 
-        // Close lives in the upper-left corner as an X; see CloseButton.
+        // Close lives in the upper-right corner as a close icon; see CloseButton.
         this.addRenderableWidget(CloseButton.create(b -> this.closeDialog()));
 
         // Upload-finished action, shown inside the still-open dialog.
