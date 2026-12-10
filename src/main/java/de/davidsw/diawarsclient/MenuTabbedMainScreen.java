@@ -61,7 +61,18 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         }
     }
 
-    private MainTab activeTab = MainTab.UEBERSICHT;
+    /**
+     * Last tab selected in any main-menu instance. Fresh instances restore
+     * it, so going back from a submenu lands on the tab the player came
+     * from — e.g. the dialogs of the fourth tab ("Weiteres": report, bug,
+     * playtime, mods) return to "Weiteres" instead of always falling back
+     * to "Übersicht" when the way back creates a new main menu (dialog
+     * without a reusable parent, server re-opening the main menu, ...).
+     * Reused instances keep their own tab as before.
+     */
+    private static MainTab lastActiveTab = MainTab.UEBERSICHT;
+
+    private MainTab activeTab = lastActiveTab;
     private JsonObject lastData;
     private JsonObject lastSettings;
     private JsonObject lastToggles;
@@ -77,6 +88,9 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
 
     @Override
     protected void init() {
+        // Sync to the last selected tab: covers instances created earlier
+        // as placeholder parents (their field was initialised back then).
+        this.activeTab = lastActiveTab;
         this.clearWidgets();
         this.clearIcons();
         this.actionButtons.clear();
@@ -153,6 +167,7 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     private void selectTab(MainTab tab) {
         if (tab == activeTab) return;
         activeTab = tab;
+        lastActiveTab = tab;
         scrollOffset = 0;
         maxScroll = 0;
 
