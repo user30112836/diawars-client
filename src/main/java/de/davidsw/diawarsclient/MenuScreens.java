@@ -43,7 +43,11 @@ public final class MenuScreens {
             // Keep navigation stack when moving between menu screens.
             parent = base;
         }
-        // `diawars:menu_open` with a dialog screen (`image_upload`, `report`, ...)
+        if ("main".equals(screen) && MenuPreferences.useInventoryMenu() && requestInventoryMenu(client)) {
+            // Player prefers the inventory menu over the client-mod menu.
+            return;
+        }
+        // `diawars:menu_open` with a dialog screen (`image_upload`, `report`, …)
         // opens the existing separate screen, routed, instead of a bespoke channel.
         if (isImageUpload(screen)) {
             openImageUpload(client, parent, target);
@@ -91,11 +95,26 @@ public final class MenuScreens {
         return doc.has(key) && doc.get(key).isJsonPrimitive() ? doc.get(key).getAsString() : "";
     }
 
+    /**
+     * Asks the server to open the inventory main menu. Returns false when the
+     * request could not be sent, so the caller can fall back to the
+     * client-mod menu.
+     */
+    private static boolean requestInventoryMenu(Minecraft client) {
+        JsonObject action = new JsonObject();
+        action.addProperty("menu", "main");
+        action.addProperty("action", "inventory");
+        if (!MenuCache.action(action)) return false;
+        client.gui.setScreen(null);
+        return true;
+    }
+
     private static Screen create(String screen, String filter, Screen parent) {
         return switch (screen) {
             case "settings" -> new MenuSimpleScreen("settings", "", "Einstellungen", parent);
             case "toggles" -> new MenuSimpleScreen("toggles", "", "Trigger/Toggles", parent);
-            case "vault" -> new MenuSimpleScreen("vault", "", "Vault-Verwaltung", parent);
+            case "vault" -> new MenuVaultScreen(parent, filter == null ? "" : filter);
+            case "vault_select" -> new MenuVaultSelectScreen(parent);
             case "vault_list" -> new MenuVaultListScreen(parent);
             case "border" -> new MenuBorderScreen(parent);
             case "scoreboard" -> new MenuScoreboardScreen(parent);
@@ -125,7 +144,8 @@ public final class MenuScreens {
         Screen target = switch (screen) {
             case "settings" -> new MenuSimpleScreen("settings", "", "Einstellungen", parent);
             case "toggles" -> new MenuSimpleScreen("toggles", "", "Trigger/Toggles", parent);
-            case "vault" -> new MenuSimpleScreen("vault", "", "Vault-Verwaltung", parent);
+            case "vault" -> new MenuVaultScreen(parent, filter == null ? "" : filter);
+            case "vault_select" -> new MenuVaultSelectScreen(parent);
             case "vault_list" -> new MenuVaultListScreen(parent);
             case "border" -> new MenuBorderScreen(parent);
             case "scoreboard" -> new MenuScoreboardScreen(parent);
