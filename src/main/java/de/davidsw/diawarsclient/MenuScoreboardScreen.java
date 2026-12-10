@@ -24,8 +24,9 @@ import java.util.List;
  * older servers without it show a placeholder line).
  *
  * <p>Layout: two columns (controls + preview) when the GUI is wide enough,
- * stacked (preview under the master switch) on narrow GUIs. Content scrolls
- * when it does not fit the height. All widths derive from {@code this.width}.
+ * stacked (preview pinned as a fixed strip at the top) on narrow GUIs. The
+ * preview never scrolls away; only the controls scroll when they do not fit
+ * the height. All widths derive from {@code this.width}.
  */
 public class MenuScoreboardScreen extends MenuBaseScreen {
     private static final int ROW_HEIGHT = 20;
@@ -149,23 +150,27 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         this.previewH = previewHeight(d, sidebar);
 
         int top = 34;
-        int bottom = Math.max(top + 20, this.height - 12);
-        int viewH = bottom - top;
+        // The preview is pinned and never scrolls away: two-column it sits
+        // beside the controls, stacked it occupies a fixed strip at the top
+        // and the controls scroll in the area below it.
+        this.previewX = previewColumnX;
+        this.previewY = top;
+        int controlTop = twoCol ? top : top + this.previewH + 8;
+        int bottom = Math.max(controlTop + 20, this.height - 12);
+        int viewH = bottom - controlTop;
         int contentH = HEADER_HEIGHT + 26
-                + (twoCol ? 0 : this.previewH + 8)
                 + HEADER_HEIGHT
                 + comps.size() * ROW_STRIDE
                 + (anyHint ? 12 : 0)
                 + 26 + ROW_HEIGHT;
         maxScroll = Math.max(0, contentH - viewH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
-        int y = maxScroll == 0 ? top + (viewH - contentH) / 2 : top - scrollOffset;
-        int firstY = y;
+        int y = maxScroll == 0 ? controlTop + (viewH - contentH) / 2 : controlTop - scrollOffset;
 
         // --- Master switch ---
         addHeader(controlX, y, controlW, "Anzeige");
         y += HEADER_HEIGHT;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addCheckbox(controlX, y, controlW, "Sidebar anzeigen",
                     sidebar ? "lime_wool" : "red_wool",
                     "Gesamte Sidebar ein- oder ausblenden",
@@ -173,18 +178,6 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
                     (box, selected) -> sendSidebar(selected));
         }
         y += 26;
-
-        // --- Preview (stacked: in the scroll flow; two-column: fixed panel) ---
-        if (!twoCol) {
-            if (visible(y, this.previewH, top, bottom)) {
-                this.previewX = previewColumnX;
-                this.previewY = y;
-            }
-            y += this.previewH + 8;
-        } else {
-            this.previewX = previewColumnX;
-            this.previewY = firstY;
-        }
 
         // --- Components ---
         addHeader(controlX, y, controlW, "Inhalte (" + enabledCount + "/" + comps.size() + ")");
@@ -200,7 +193,7 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
             if (!available && !hint.isBlank()) {
                 tooltip = tooltip.isBlank() ? hint : tooltip + "\n" + hint;
             }
-            if (visible(y, ROW_HEIGHT, top, bottom)) {
+            if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
                 addCheckbox(controlX, y, controlW, label,
                         getStr(c, "icon", ""),
                         tooltip,
@@ -211,7 +204,7 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         }
 
         if (anyHint) {
-            if (visible(y, 10, top, bottom)) {
+            if (visible(y, 10, controlTop, bottom)) {
                 String note = "Hinweis: ";
                 for (JsonObject c : comps) {
                     if (!getBool(c, "available", true) && !getStr(c, "hint", "").isBlank()) {
@@ -228,7 +221,7 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         // --- Bulk toggles + reset ---
         int bulkGap = 4;
         int bulkW = Math.max(20, (controlW - bulkGap) / 2);
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             Button allOn = Button.builder(Component.literal(cut("Alle an", bulkW - 10)), b -> sendSetAll(true))
                     .bounds(controlX, y, bulkW, ROW_HEIGHT).build();
             allOn.active = sidebar;
@@ -240,7 +233,7 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         }
         y += 26;
 
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             String resetText = resetArmed ? "Wirklich zurücksetzen?" : "Auf Standard zurücksetzen";
             MutableComponent resetLabel = Component.literal(cut(resetText, controlW - 10));
             if (resetArmed) {
