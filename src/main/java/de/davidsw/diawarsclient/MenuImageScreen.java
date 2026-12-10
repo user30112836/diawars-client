@@ -124,7 +124,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             Parsed e = entries.get(i);
             int buttonY = y + (46 - 20) / 2;
 
-            Button give = Button.builder(Component.literal("Bild erhalten"), b -> {
+            Button give = Button.builder(Component.literal("Erhalten"), b -> {
                 JsonObject o = new JsonObject();
                 o.addProperty("menu", "image");
                 o.addProperty("action", "get");

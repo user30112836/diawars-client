@@ -131,7 +131,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                 if (no >= this.selected.length || this.selected[no]) chosen.add(this.parts[i]);
             }
             final String[][] chosenParts = chosen.toArray(new String[0][]);
-            this.addRenderableWidget(Button.builder(Component.literal("Bild erhalten"), b ->
+            this.addRenderableWidget(Button.builder(Component.literal("Erhalten"), b ->
                     giveFiles(chosenParts))
                     .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
         }
