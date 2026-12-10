@@ -176,23 +176,27 @@ public class MenuBorderScreen extends MenuBaseScreen {
         this.previewW = previewWidth;
 
         int top = 34;
-        int bottom = Math.max(top + 20, this.height - 12);
-        int viewH = bottom - top;
+        // The preview is pinned and never scrolls away: two-column it sits
+        // beside the controls, stacked it occupies a fixed strip at the top
+        // and the controls scroll in the area below it.
+        this.previewX = previewColumnX;
+        this.previewY = top;
+        int controlTop = twoCol ? top : top + PREVIEW_H + 8;
+        int bottom = Math.max(controlTop + 20, this.height - 12);
+        int viewH = bottom - controlTop;
         int contentH = HEADER_HEIGHT + 26
-                + (twoCol ? 0 : PREVIEW_H + 8)
                 + HEADER_HEIGHT + ROW_STRIDE * 3
                 + (enabled && !isRedstone ? 12 : 0)
                 + HEADER_HEIGHT + ROW_STRIDE * 3
                 + 26 + ROW_HEIGHT;
         maxScroll = Math.max(0, contentH - viewH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
-        int y = maxScroll == 0 ? top + (viewH - contentH) / 2 : top - scrollOffset;
-        int firstY = y;
+        int y = maxScroll == 0 ? controlTop + (viewH - contentH) / 2 : controlTop - scrollOffset;
 
         // --- Master switch ---
         addHeader(controlX, y, controlW, "Allgemein");
         y += HEADER_HEIGHT;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addCheckbox(controlX, y, controlW, "Border anzeigen",
                     enabled ? "lime_wool" : "red_wool",
                     "Gesamte Border ein- oder ausblenden",
@@ -205,22 +209,10 @@ public class MenuBorderScreen extends MenuBaseScreen {
         }
         y += 26;
 
-        // --- Preview (stacked: in the scroll flow; two-column: fixed panel) ---
-        if (!twoCol) {
-            if (visible(y, PREVIEW_H, top, bottom)) {
-                this.previewX = previewColumnX;
-                this.previewY = y;
-            }
-            y += PREVIEW_H + 8;
-        } else {
-            this.previewX = previewColumnX;
-            this.previewY = firstY;
-        }
-
         // --- Appearance ---
         addHeader(controlX, y, controlW, "Darstellung");
         y += HEADER_HEIGHT;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addCycler(controlX, y, controlW, "Partikel",
                     readStringArray(d, "particleTypes", FALLBACK_PARTICLES), particle,
                     "particleType", "particle_set", enabled,
@@ -228,27 +220,27 @@ public class MenuBorderScreen extends MenuBaseScreen {
                     false);
         }
         y += ROW_STRIDE;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addCycler(controlX, y, controlW, "Farbe",
                     readStringArray(d, "colors", FALLBACK_COLORS), color,
                     "color", "color_set", redstoneOnlyActive,
                     isRedstone ? "Farbe der Partikel.\nKlick auf den Wert öffnet die Auswahl."
-                            : "Farbe wirkt nur mit dem Partikel-Typ Rotstein.",
+                            : "Farbe wirkt nur mit dem Partikel-Typ Redstone.",
                     true);
         }
         y += ROW_STRIDE;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addStepper(controlX, y, controlW, "Menge",
                     String.valueOf(getInt(d, "amount", 1)),
                     isRedstone ? "Anzahl der Partikel pro Punkt (1–"
                             + limits[5] + ")"
-                            : "Menge wirkt nur mit dem Partikel-Typ Rotstein.",
+                            : "Menge wirkt nur mit dem Partikel-Typ Redstone.",
                     "amount", "amount", getInt(d, "amount", 1),
                     limits[4], limits[5], redstoneOnlyActive);
         }
         y += ROW_STRIDE;
-        if (enabled && !isRedstone && visible(y, 10, top, bottom)) {
-            String note = cut("Hinweis: Farbe & Menge wirken nur mit Rotstein", controlW);
+        if (enabled && !isRedstone && visible(y, 10, controlTop, bottom)) {
+            String note = cut("Hinweis: Farbe & Menge wirken nur mit Redstone", controlW);
             this.addRenderableWidget(new StringWidget(controlX, y, controlW, 10,
                     Component.literal(note).withStyle(ChatFormatting.YELLOW), this.font));
         }
@@ -259,12 +251,12 @@ public class MenuBorderScreen extends MenuBaseScreen {
         // --- Visibility ---
         addHeader(controlX, y, controlW, "Sichtbarkeit");
         y += HEADER_HEIGHT;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addDistanceSlider(controlX, y, controlW, getInt(d, "renderDistance", 32),
                     limits[0], limits[1], enabled);
         }
         y += ROW_STRIDE;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addStepper(controlX, y, controlW, "Abstand h",
                     String.valueOf(getInt(d, "densityHorizontal", 2)),
                     "Schrittweite in Blöcken entlang der Wand:\n1 = dichte Wand, 8 = lückenhaft.",
@@ -272,7 +264,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
                     limits[2], limits[3], enabled);
         }
         y += ROW_STRIDE;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addStepper(controlX, y, controlW, "Abstand v",
                     String.valueOf(getInt(d, "densityVertical", 3)),
                     "Schrittweite in Blöcken in der Höhe:\n1 = dichte Wand, 8 = lückenhaft.",
@@ -283,7 +275,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
 
         // --- Reset ---
         y += 6;
-        if (visible(y, ROW_HEIGHT, top, bottom)) {
+        if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             String resetText = resetArmed ? "Wirklich zurücksetzen?" : "Auf Standard zurücksetzen";
             MutableComponent resetLabel = Component.literal(cut(resetText, controlW - 10));
             if (resetArmed) {
@@ -716,10 +708,10 @@ public class MenuBorderScreen extends MenuBaseScreen {
 
     private static String particleLabel(String type) {
         return switch (type.toUpperCase(Locale.ROOT)) {
-            case "REDSTONE" -> "Rotstein";
+            case "REDSTONE" -> "Redstone";
             case "FLAME" -> "Flamme";
             case "GLOW" -> "Glühen";
-            case "END_ROD" -> "Endstab";
+            case "END_ROD" -> "End";
             case "SOUL" -> "Seelenfeuer";
             case "ENCHANT" -> "Verzauberung";
             case "PORTAL" -> "Portal";
