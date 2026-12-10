@@ -17,6 +17,9 @@ public final class CloseButton {
     /** Distance from the screen's top-left edges. */
     public static final int MARGIN = 6;
 
+    /** Namespace this mod registers its GUI textures under. */
+    public static final String NAMESPACE = "diawars-client";
+
     /** Label shown on the close button. */
     public static final String LABEL = "X";
 

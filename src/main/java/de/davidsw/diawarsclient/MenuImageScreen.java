@@ -77,13 +77,18 @@ public class MenuImageScreen extends MenuBaseScreen {
         int nameX = x + 48;
         int nameW = Math.max(20, giveX - nameX - 8);
 
-        Button uploadButton = addIconButton(Button.builder(Component.literal("Bild hochladen"), b -> {
-            JsonObject o = new JsonObject();
-            o.addProperty("menu", "image");
-            o.addProperty("action", "upload");
-            MenuCache.action(o);
-        }).bounds(x, 38, Math.min(160, tableW), 20).build(), "map");
+        Button uploadButton = VaultIcons.create(
+                this.width - margin - CloseButton.SIZE,
+                this.height - margin - CloseButton.SIZE,
+                VaultIcons.ADD, "Bild hinzufügen",
+                b -> {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("menu", "image");
+                    o.addProperty("action", "upload");
+                    MenuCache.action(o);
+                });
         uploadButton.active = uploadAllowed;
+        this.addRenderableWidget(uploadButton);
 
         record Parsed(String label, String file, int mapId, boolean group, String[][] parts, int patternRows, int patternCols) {}
         List<Parsed> entries = new ArrayList<>();
