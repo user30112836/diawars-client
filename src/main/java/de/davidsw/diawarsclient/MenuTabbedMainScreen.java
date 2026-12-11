@@ -35,7 +35,7 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     /** Client-side button id; opens {@link MenuClientSettingsScreen}. Not provided by the server. */
     private static final String CLIENT_MENU_SETTINGS_ID = "menu_settings";
 
-    private enum MainTab {
+    enum MainTab {
         UEBERSICHT("Übersicht", Set.of("images", "vault", "events")),
         TRIGGER_TOGGLES("Trigger/Toggles", Set.of("lobby", "pvp", "selfkill", "nightvision", "inventory")),
         EINSTELLUNGEN("Einstellungen", Set.of("border", "scoreboard")),
@@ -84,6 +84,29 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
 
     public MenuTabbedMainScreen(Screen parent) {
         super("Diawars", parent);
+    }
+
+    /**
+     * Fresh-open main menu on a fixed tab (the start-mode preference): the
+     * chosen tab also becomes the remembered one, so back navigation and
+     * placeholder parents created later in this menu visit agree with it.
+     */
+    public MenuTabbedMainScreen(Screen parent, MainTab initialTab) {
+        super("Diawars", parent);
+        MainTab tab = initialTab == null ? MainTab.UEBERSICHT : initialTab;
+        this.activeTab = tab;
+        lastActiveTab = tab;
+    }
+
+    /** The main-menu tab a fresh open lands on for the configured start mode. */
+    static MainTab startTab() {
+        return switch (MenuPreferences.startMode()) {
+            case MenuPreferences.StartMode.TRIGGER_TOGGLES -> MainTab.TRIGGER_TOGGLES;
+            case MenuPreferences.StartMode.EINSTELLUNGEN -> MainTab.EINSTELLUNGEN;
+            case MenuPreferences.StartMode.WEITERES -> MainTab.WEITERES;
+            // RESUME without a remembered screen and the Übersicht choice both start here.
+            case MenuPreferences.StartMode.RESUME, MenuPreferences.StartMode.UEBERSICHT -> MainTab.UEBERSICHT;
+        };
     }
 
     @Override

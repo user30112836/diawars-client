@@ -13,9 +13,11 @@ import org.lwjgl.glfw.GLFW;
  * Client-side submenu for configuring the menu itself.
  *
  * <p>Options: use the inventory menu instead of the client-mod menu when
- * opening the main menu ({@link MenuPreferences}), and the key that opens
- * the menu ({@link MenuKeyBinding} — the same binding as in the vanilla
- * control settings). Persisted via {@link MenuPreferences} / vanilla
+ * opening the main menu, what a fresh menu open shows (resume the last
+ * screen of the session or a fixed main-menu tab; both
+ * {@link MenuPreferences}), and the key that opens the menu
+ * ({@link MenuKeyBinding} — the same binding as in the vanilla control
+ * settings). Persisted via {@link MenuPreferences} / vanilla
  * {@code options.txt} respectively.</p>
  *
  * <p>Aspect-ratio safe: centered, width capped, label clipped with
@@ -25,6 +27,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
     private static final int BUTTON_HEIGHT = 20;
     private static final int ROW_GAP = 6;
     private static final String TOGGLE_LABEL = "Inventar-Menü statt Client-Mod-Menü verwenden";
+    private static final String START_LABEL = "Beim Öffnen";
     private static final String KEY_LABEL = "Menü-Taste";
     private static final String RESET_LABEL = "Standardtaste wiederherstellen";
     /** Ignore capture events right after arming (the arming click/release). */
@@ -49,7 +52,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
 
         int buttonWidth = Math.max(1, Math.min(220, this.width - margin * 2));
         int x = (this.width - buttonWidth) / 2;
-        int totalHeight = BUTTON_HEIGHT * 3 + ROW_GAP * 2;
+        int totalHeight = BUTTON_HEIGHT * 4 + ROW_GAP * 3;
         int y = Math.max(30, this.height / 2 - totalHeight / 2);
         hintY = y + totalHeight + 8;
 
@@ -66,6 +69,18 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                 .build();
         this.addRenderableWidget(toggle);
 
+        MenuPreferences.StartMode startMode = MenuPreferences.startMode();
+        String startText = START_LABEL + ": " + startMode.label;
+        Button startButton = Button.builder(
+                        Component.literal(cut(startText, Math.max(0, buttonWidth - 10))),
+                        press -> {
+                            MenuPreferences.setStartMode(MenuPreferences.startMode().next());
+                            rebuild();
+                        })
+                .bounds(x, y + BUTTON_HEIGHT + ROW_GAP, buttonWidth, BUTTON_HEIGHT)
+                .build();
+        this.addRenderableWidget(startButton);
+
         String keyText = KEY_LABEL + ": " + (listening
                 ? "Bitte Taste drücken …"
                 : MenuKeyBinding.isUnbound() ? "Nicht gebunden" : MenuKeyBinding.displayName());
@@ -76,7 +91,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                             listeningSince = System.currentTimeMillis();
                             rebuild();
                         })
-                .bounds(x, y + BUTTON_HEIGHT + ROW_GAP, buttonWidth, BUTTON_HEIGHT)
+                .bounds(x, y + BUTTON_HEIGHT * 2 + ROW_GAP * 2, buttonWidth, BUTTON_HEIGHT)
                 .build();
         this.addRenderableWidget(keyButton);
 
@@ -86,7 +101,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                             MenuKeyBinding.resetToDefault();
                             rebuild();
                         })
-                .bounds(x, y + BUTTON_HEIGHT * 2 + ROW_GAP * 2, buttonWidth, BUTTON_HEIGHT)
+                .bounds(x, y + BUTTON_HEIGHT * 3 + ROW_GAP * 3, buttonWidth, BUTTON_HEIGHT)
                 .build();
         // AbstractWidget.active is a public field; Button.Builder has no active() in 26.2.
         if (MenuKeyBinding.isUnbound() || MenuKeyBinding.isDefault()) {

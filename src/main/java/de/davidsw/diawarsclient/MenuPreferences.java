@@ -13,16 +13,51 @@ import java.nio.file.Path;
  * Client-side menu preferences, persisted as JSON in
  * {@code <gameDir>/config/diawars-client-menu.json}.
  *
- * <p>Currently only {@code useInventoryMenu}: open the server inventory menu
- * instead of the client-mod menu when opening the main menu.
+ * <p>{@code useInventoryMenu}: open the server inventory menu instead of the
+ * client-mod menu when opening the main menu.</p>
+ *
+ * <p>{@code startMode}: what a fresh menu open shows — the last screen of the
+ * session ({@link StartMode#RESUME}, see {@link MenuStartLocation}) or one of
+ * the four main-menu tabs. The preference itself persists; the resume
+ * position does not (session only). Default: {@link StartMode#UEBERSICHT}.</p>
  */
 public final class MenuPreferences {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String CONFIG_DIR = "config";
     private static final String FILE_NAME = "diawars-client-menu.json";
 
+    /** What opening the menu fresh (key press, /menu, inventory "Client-Menü") shows. */
+    public enum StartMode {
+        RESUME("Zuletzt geöffnet"),
+        UEBERSICHT("Übersicht"),
+        TRIGGER_TOGGLES("Trigger/Toggles"),
+        EINSTELLUNGEN("Einstellungen"),
+        WEITERES("Weiteres");
+
+        public final String label;
+
+        StartMode(String label) {
+            this.label = label;
+        }
+
+        public StartMode next() {
+            StartMode[] values = values();
+            return values[(ordinal() + 1) % values.length];
+        }
+
+        static StartMode fromName(String name) {
+            if (name != null) {
+                for (StartMode mode : values()) {
+                    if (mode.name().equals(name)) return mode;
+                }
+            }
+            return UEBERSICHT;
+        }
+    }
+
     private static boolean loaded = false;
     private static boolean useInventoryMenu = false;
+    private static StartMode startMode = StartMode.UEBERSICHT;
 
     private MenuPreferences() {
     }
@@ -39,6 +74,18 @@ public final class MenuPreferences {
         save();
     }
 
+    /** What a fresh menu open shows; see {@link StartMode}. */
+    public static StartMode startMode() {
+        ensureLoaded();
+        return startMode;
+    }
+
+    public static void setStartMode(StartMode value) {
+        ensureLoaded();
+        startMode = value == null ? StartMode.UEBERSICHT : value;
+        save();
+    }
+
     private static void ensureLoaded() {
         if (loaded) return;
         loaded = true;
@@ -46,7 +93,11 @@ public final class MenuPreferences {
             Path file = file();
             if (Files.isRegularFile(file)) {
                 Data data = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Data.class);
-                if (data != null) useInventoryMenu = data.useInventoryMenu;
+                if (data != null) {
+                    useInventoryMenu = data.useInventoryMenu;
+                    // Missing/unknown values (older config files) fall back to Übersicht.
+                    startMode = StartMode.fromName(data.startMode);
+                }
             }
         } catch (Exception ignored) {
             // corrupt or unreadable config: fall back to defaults
@@ -58,7 +109,7 @@ public final class MenuPreferences {
             Path file = file();
             Path parent = file.getParent();
             if (parent != null) Files.createDirectories(parent);
-            Files.writeString(file, GSON.toJson(new Data(useInventoryMenu)), StandardCharsets.UTF_8);
+            Files.writeString(file, GSON.toJson(new Data(useInventoryMenu, startMode.name())), StandardCharsets.UTF_8);
         } catch (Exception ignored) {
             // keep the in-memory value; never crash the menu
         }
@@ -73,9 +124,11 @@ public final class MenuPreferences {
     /** JSON document on disk. */
     private static final class Data {
         boolean useInventoryMenu;
+        String startMode;
 
-        Data(boolean useInventoryMenu) {
+        Data(boolean useInventoryMenu, String startMode) {
             this.useInventoryMenu = useInventoryMenu;
+            this.startMode = startMode;
         }
     }
 }

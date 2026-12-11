@@ -119,6 +119,11 @@ public class MenuBorderScreen extends MenuBaseScreen {
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
+    /** Drops the particle/colour picker sub-view (used when resuming this screen, see {@link MenuStartLocation}). */
+    void closePicker() {
+        picker = null;
+    }
+
     @Override
     public void onClose() {
         if (picker != null) {

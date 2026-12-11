@@ -38,6 +38,13 @@ public final class MenuScreens {
             return;
         }
         Screen current = client.gui.screen();
+        // A main/client open requested while no menu screen (or dialog on top
+        // of one) is shown is a fresh open from the game — key press, /menu,
+        // the inventory menu's Client-Menü button. Only those honor the
+        // start-mode preference; in-menu navigation (server answers to actions,
+        // returns from dialogs) keeps landing where it came from.
+        boolean freshMainOpen = ("main".equals(screen) || "client".equals(screen))
+                && !MenuStartLocation.isMenuScreen(current);
         Screen parent = null;
         if (!"main".equals(screen) && current instanceof MenuBaseScreen base) {
             // Keep navigation stack when moving between menu screens.
@@ -60,6 +67,12 @@ public final class MenuScreens {
         if ("client".equals(screen)) {
             // Explicitly switching to the client-mod menu clears the inventory preference.
             MenuPreferences.setUseInventoryMenu(false);
+        }
+        if (freshMainOpen) {
+            // Fresh open: resume the last screen of the session or land on the
+            // configured main-menu tab (MenuPreferences.StartMode).
+            client.gui.setScreen(MenuStartLocation.freshMainScreen());
+            return;
         }
         Screen targetScreen = create(screen, target, parent);
         client.gui.setScreen(targetScreen);

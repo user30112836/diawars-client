@@ -108,6 +108,9 @@ public final class MenuKeyBinding {
      * confirmed the plugin, like every other send path.
      */
     public static void tick(Minecraft client) {
+        // Remember the shown menu screen for the resume start mode
+        // (session only, cleared on disconnect; dialogs don't overwrite).
+        MenuStartLocation.observe(client);
         if (mapping == null || client == null) {
             return;
         }
