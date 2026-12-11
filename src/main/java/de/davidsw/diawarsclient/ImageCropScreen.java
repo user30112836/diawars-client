@@ -91,6 +91,13 @@ public class ImageCropScreen extends Screen {
     private boolean dragging;
     /** Corner being resized while dragging: 0 none/move, 1 TL, 2 TR, 3 BL, 4 BR. */
     private int dragCorner;
+    /** Grab-point state for corner drags (projection, see resizeFromCorner). */
+    private double dragStartX;
+    private double dragStartY;
+    private int dragStartSelW;
+    private int dragStartCell;
+    private int dragAnchorX;
+    private int dragAnchorY;
     private double grabDX;
     private double grabDY;
 
@@ -308,34 +315,41 @@ public class ImageCropScreen extends Screen {
         int sy1 = drawY + (int) Math.round((this.selY + this.selH + off) * scale);
         int[][] corners = {{sx0, sy0}, {sx1, sy0}, {sx0, sy1}, {sx1, sy1}};
         for (int i = 0; i < corners.length; i++) {
-            if (Math.abs(mouseX - corners[i][0]) <= 7 && Math.abs(mouseY - corners[i][1]) <= 7) {
+            if (Math.abs(mouseX - corners[i][0]) <= 9 && Math.abs(mouseY - corners[i][1]) <= 9) {
                 return i + 1;
             }
         }
         return 0;
     }
 
-    /** Resizes the selection by dragging a corner; the opposite corner anchors. */
+    /**
+     * Resizes by dragging a corner; the opposite corner anchors. The new
+     * size comes from the grab-point movement projected onto the drag
+     * direction (both axes averaged), NOT from the mouse distance to the
+     * anchor: with distance/max() a full-size selection (mouse still near
+     * one edge) or a mostly single-axis drag would not shrink at all, and
+     * only the −/+ buttons could resize it back down.
+     */
     private void resizeFromCorner(int corner, double canvasX, double canvasY) {
         boolean right = corner == 2 || corner == 4;
         boolean bottom = corner == 3 || corner == 4;
-        int anchorX = right ? this.selX : this.selX + this.selW;
-        int anchorY = bottom ? this.selY : this.selY + this.selH;
-        int needW = Math.abs((int) Math.round(canvasX - anchorX));
-        int needH = Math.abs((int) Math.round(canvasY - anchorY));
+        double growX = right ? canvasX - this.dragStartX : this.dragStartX - canvasX;
+        double growY = bottom ? canvasY - this.dragStartY : this.dragStartY - canvasY;
         if (this.splitUploads) {
-            int cell = Math.max(needW / Math.max(1, this.gridCols), needH / Math.max(1, this.gridRows));
-            this.cellSize = clamp(cell, this.minCellSide(), this.maxCellSide());
-            this.applyShape();
-            this.selX = right ? anchorX : anchorX - this.selW;
-            this.selY = bottom ? anchorY : anchorY - this.selH;
+            double cellDelta = (growX / Math.max(1, this.gridCols)
+                    + growY / Math.max(1, this.gridRows)) / 2.0;
+            this.cellSize = clamp(this.dragStartCell + (int) Math.round(cellDelta),
+                    this.minCellSide(), this.maxCellSide());
+            this.selW = this.cellSize * this.gridCols;
+            this.selH = this.cellSize * this.gridRows;
         } else {
-            int size = clamp(Math.max(needW, needH), MIN_SIZE, this.canvasSide);
+            int delta = (int) Math.round((growX + growY) / 2.0);
+            int size = clamp(this.dragStartSelW + delta, MIN_SIZE, this.canvasSide);
             this.selW = size;
             this.selH = size;
-            this.selX = right ? anchorX : anchorX - size;
-            this.selY = bottom ? anchorY : anchorY - size;
         }
+        this.selX = right ? this.dragAnchorX : this.dragAnchorX - this.selW;
+        this.selY = bottom ? this.dragAnchorY : this.dragAnchorY - this.selH;
         this.clampSelectionPos();
     }
 
@@ -853,20 +867,32 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClicked) {
-        if (event.button() == 0 && this.previewTexture != null && this.inPreview(event.x(), event.y())
-                && !this.uploadActive) {
-            double canvasX = this.canvasMouseX(event.x());
-            double canvasY = this.canvasMouseY(event.y());
+        if (event.button() == 0 && this.previewTexture != null && !this.uploadActive) {
+            // Corners first (also a few px outside the preview edge, where
+            // the right/bottom handles of a full-size selection sit).
             this.dragCorner = this.dragCornerAt(event.x(), event.y());
-            if (this.dragCorner == 0) {
-                if (canvasX < this.selX || canvasX >= this.selX + this.selW
-                        || canvasY < this.selY || canvasY >= this.selY + this.selH) {
-                    this.centerOn(canvasX, canvasY);
+            if (this.dragCorner != 0 || this.inPreview(event.x(), event.y())) {
+                double canvasX = this.canvasMouseX(event.x());
+                double canvasY = this.canvasMouseY(event.y());
+                if (this.dragCorner != 0) {
+                    this.dragStartX = canvasX;
+                    this.dragStartY = canvasY;
+                    this.dragStartSelW = this.selW;
+                    this.dragStartCell = this.cellSize;
+                    this.dragAnchorX = (this.dragCorner == 2 || this.dragCorner == 4)
+                            ? this.selX : this.selX + this.selW;
+                    this.dragAnchorY = (this.dragCorner == 3 || this.dragCorner == 4)
+                            ? this.selY : this.selY + this.selH;
+                } else {
+                    if (canvasX < this.selX || canvasX >= this.selX + this.selW
+                            || canvasY < this.selY || canvasY >= this.selY + this.selH) {
+                        this.centerOn(canvasX, canvasY);
+                    }
+                    this.grabDX = canvasX - this.selX;
+                    this.grabDY = canvasY - this.selY;
                 }
-                this.grabDX = canvasX - this.selX;
-                this.grabDY = canvasY - this.selY;
+                this.dragging = true;
             }
-            this.dragging = true;
         }
         return super.mouseClicked(event, doubleClicked);
     }
@@ -895,8 +921,11 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (this.previewTexture != null && this.inPreview(mouseX, mouseY) && scrollY != 0.0
-                && !this.uploadActive) {
+        // The wheel sizes the selection from anywhere on this screen (there
+        // is no scrollable content here); requiring the cursor over the
+        // preview made wheel-resizing feel dead at full-size selections
+        // whose preview does not cover the whole window.
+        if (this.previewTexture != null && scrollY != 0.0 && !this.uploadActive) {
             this.resizeBy(scrollY > 0 ? 1 : -1, true);
             return true;
         }
