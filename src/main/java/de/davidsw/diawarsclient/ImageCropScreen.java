@@ -103,6 +103,10 @@ public class ImageCropScreen extends Screen {
     private int dragAnchorY;
     private double grabDX;
     private double grabDY;
+    /** Snap guide lines (canvas coords of the target hit), drawn briefly. */
+    private Integer snapGuideX;
+    private Integer snapGuideY;
+    private long snapGuideUntil;
 
     private Button confirmButton;
     private Button wholeImageButton;
@@ -335,9 +339,13 @@ public class ImageCropScreen extends Screen {
             // (image edge, frame edge/centre, cell line) within ~7 screen px.
             // A target hit wins over the 8px rounding below.
             double threshold = this.snapThresholdCanvas();
+            this.snapGuideX = null;
+            this.snapGuideY = null;
             double bestCell = rawCell;
             boolean found = false;
             double bestDiff = Double.MAX_VALUE;
+            int bestTarget = 0;
+            boolean bestIsX = true;
             for (int target : this.snapTargetsX()) {
                 double candidate = right
                         ? (target - this.dragAnchorX) / (double) Math.max(1, this.gridCols)
@@ -347,6 +355,8 @@ public class ImageCropScreen extends Screen {
                         && diff <= threshold / Math.max(1, this.gridCols) && diff < bestDiff) {
                     bestDiff = diff;
                     bestCell = candidate;
+                    bestTarget = target;
+                    bestIsX = true;
                     found = true;
                 }
             }
@@ -359,11 +369,19 @@ public class ImageCropScreen extends Screen {
                         && diff <= threshold / Math.max(1, this.gridRows) && diff < bestDiff) {
                     bestDiff = diff;
                     bestCell = candidate;
+                    bestTarget = target;
+                    bestIsX = false;
                     found = true;
                 }
             }
             if (found) {
                 this.cellSize = clamp((int) Math.round(bestCell), this.minCellSide(), this.maxCellSide());
+                if (bestIsX) {
+                    this.snapGuideX = bestTarget;
+                } else {
+                    this.snapGuideY = bestTarget;
+                }
+                this.snapGuideUntil = System.currentTimeMillis() + 180;
             } else {
                 this.cellSize = rawCell >= this.maxCellSide()
                         ? this.maxCellSide()
@@ -432,27 +450,33 @@ public class ImageCropScreen extends Screen {
     /**
      * Snaps the moved selection: its left/centre/right (resp. top/centre/
      * bottom) point closest to a target within ~7 screen px wins; edges win
-     * ties over centres. Keyboard moving stays pixel-precise (no snap).
+     * ties over centres. (Keyboard uses crossing-snap, see snapKeyboardMove.)
      */
     private void snapMovedSelection() {
         double threshold = this.snapThresholdCanvas();
+        this.snapGuideX = null;
+        this.snapGuideY = null;
         if (threshold <= 0 || this.canvasSide <= 0) {
             return;
         }
         int bestDelta = 0;
         boolean found = false;
+        int bestTarget = 0;
         int[] pointsX = {this.selX, this.selX + this.selW / 2, this.selX + this.selW};
         for (int point : pointsX) {
             for (int target : this.snapTargetsX()) {
                 int delta = target - point;
                 if (Math.abs(delta) <= threshold && (!found || Math.abs(delta) < Math.abs(bestDelta))) {
                     bestDelta = delta;
+                    bestTarget = target;
                     found = true;
                 }
             }
         }
         if (found) {
             this.selX += bestDelta;
+            this.snapGuideX = bestTarget;
+            this.snapGuideUntil = System.currentTimeMillis() + 180;
         }
         bestDelta = 0;
         found = false;
@@ -462,24 +486,31 @@ public class ImageCropScreen extends Screen {
                 int delta = target - point;
                 if (Math.abs(delta) <= threshold && (!found || Math.abs(delta) < Math.abs(bestDelta))) {
                     bestDelta = delta;
+                    bestTarget = target;
                     found = true;
                 }
             }
         }
         if (found) {
             this.selY += bestDelta;
+            this.snapGuideY = bestTarget;
+            this.snapGuideUntil = System.currentTimeMillis() + 180;
         }
     }
 
     /** Snaps a corner-dragged size so the dragged corner lands on a target. */
     private int snapCornerSize(int size, boolean right, boolean bottom) {
         double threshold = this.snapThresholdCanvas();
+        this.snapGuideX = null;
+        this.snapGuideY = null;
         if (threshold <= 0) {
             return size;
         }
         int best = size;
         boolean found = false;
         double bestDiff = Double.MAX_VALUE;
+        int bestTarget = 0;
+        boolean bestIsX = true;
         for (int target : this.snapTargetsX()) {
             int candidate = right ? target - this.dragAnchorX : this.dragAnchorX - target;
             double diff = Math.abs(candidate - size);
@@ -487,6 +518,8 @@ public class ImageCropScreen extends Screen {
                     && diff <= threshold && diff < bestDiff) {
                 bestDiff = diff;
                 best = candidate;
+                bestTarget = target;
+                bestIsX = true;
                 found = true;
             }
         }
@@ -497,10 +530,84 @@ public class ImageCropScreen extends Screen {
                     && diff <= threshold && diff < bestDiff) {
                 bestDiff = diff;
                 best = candidate;
+                bestTarget = target;
+                bestIsX = false;
                 found = true;
             }
         }
-        return found ? best : size;
+        if (found) {
+            if (bestIsX) {
+                this.snapGuideX = bestTarget;
+            } else {
+                this.snapGuideY = bestTarget;
+            }
+            this.snapGuideUntil = System.currentTimeMillis() + 180;
+            return best;
+        }
+        return size;
+    }
+
+    /**
+     * Keyboard-move snapping by target crossing: if a moving point crossed
+     * (or landed exactly on) a target during this step, stop exactly on it.
+     * Unlike the mouse variant this cannot stick — the next step starts on
+     * the target and the strict inequality lets it leave again.
+     */
+    private void snapKeyboardMove(int prevX, int prevY, int dx, int dy) {
+        this.snapGuideX = null;
+        this.snapGuideY = null;
+        if (dx != 0) {
+            int bestDelta = 0;
+            boolean found = false;
+            int[][] pairs = {{prevX, this.selX},
+                    {prevX + this.selW / 2, this.selX + this.selW / 2},
+                    {prevX + this.selW, this.selX + this.selW}};
+            for (int[] pair : pairs) {
+                for (int target : this.snapTargetsX()) {
+                    boolean crosses = dx > 0
+                            ? target > pair[0] && target <= pair[1]
+                            : target < pair[0] && target >= pair[1];
+                    if (crosses) {
+                        int delta = target - pair[1];
+                        if (!found || Math.abs(delta) < Math.abs(bestDelta)) {
+                            bestDelta = delta;
+                            this.snapGuideX = target;
+                            found = true;
+                        }
+                    }
+                }
+            }
+            if (found) {
+                this.selX += bestDelta;
+                this.snapGuideUntil = System.currentTimeMillis() + 180;
+            }
+        }
+        if (dy != 0) {
+            int bestDelta = 0;
+            boolean found = false;
+            int[][] pairs = {{prevY, this.selY},
+                    {prevY + this.selH / 2, this.selY + this.selH / 2},
+                    {prevY + this.selH, this.selY + this.selH}};
+            for (int[] pair : pairs) {
+                for (int target : this.snapTargetsY()) {
+                    boolean crosses = dy > 0
+                            ? target > pair[0] && target <= pair[1]
+                            : target < pair[0] && target >= pair[1];
+                    if (crosses) {
+                        int delta = target - pair[1];
+                        if (!found || Math.abs(delta) < Math.abs(bestDelta)) {
+                            bestDelta = delta;
+                            this.snapGuideY = target;
+                            found = true;
+                        }
+                    }
+                }
+            }
+            if (found) {
+                this.selY += bestDelta;
+                this.snapGuideUntil = System.currentTimeMillis() + 180;
+            }
+        }
     }
 
     /** Moves the selection by a pixel delta (keyboard), clamped to its area. */
@@ -508,8 +615,12 @@ public class ImageCropScreen extends Screen {
         if (this.previewTexture == null) {
             return;
         }
+        int prevX = this.selX;
+        int prevY = this.selY;
         this.selX += dx;
         this.selY += dy;
+        this.clampSelectionPos();
+        this.snapKeyboardMove(prevX, prevY, dx, dy);
         this.clampSelectionPos();
     }
 
@@ -939,6 +1050,22 @@ public class ImageCropScreen extends Screen {
         // Canvas border marks the bounds of the (square) upload.
         extractor.outline(drawX, drawY, drawW, drawH, 0xFF808080);
 
+        // Snap guides: aqua line on the target the selection just snapped to.
+        if (this.dragging || System.currentTimeMillis() < this.snapGuideUntil) {
+            if (this.snapGuideX != null) {
+                int gx = drawX + (int) Math.round((this.snapGuideX + off) * scale);
+                if (gx >= drawX && gx < drawX + drawW) {
+                    extractor.fill(gx, drawY, gx + 1, drawY + drawH, 0xFF55FFFF);
+                }
+            }
+            if (this.snapGuideY != null) {
+                int gy = drawY + (int) Math.round((this.snapGuideY + off) * scale);
+                if (gy >= drawY && gy < drawY + drawH) {
+                    extractor.fill(drawX, gy, drawX + drawW, gy + 1, 0xFF55FFFF);
+                }
+            }
+        }
+
         if (this.splitUploads) {
             // Grid lines across the selection: every square cell uploads on its own.
             int cellDraw = (int) Math.round(this.cellSize * scale);
@@ -1080,6 +1207,8 @@ public class ImageCropScreen extends Screen {
     public boolean mouseReleased(MouseButtonEvent event) {
         this.dragging = false;
         this.dragCorner = 0;
+        this.snapGuideX = null;
+        this.snapGuideY = null;
         return super.mouseReleased(event);
     }
 
@@ -1162,16 +1291,80 @@ public class ImageCropScreen extends Screen {
         this.resizeBy(dir, false);
     }
 
-    /** Wheel steps are finer than the −/+ buttons. */
+    /**
+     * Wheel / −/+ keys resize around the centre, with snapping: if an edge
+     * of the resized selection lands within ~7 screen px of a target, the
+     * size becomes the exact target-aligned size (mouse snapping alone left
+     * wheel/keyboard resizing unsnapped, which reads as "no snapping").
+     */
     private void resizeBy(int dir, boolean fine) {
         if (this.previewTexture == null) {
             return;
         }
+        this.snapGuideX = null;
+        this.snapGuideY = null;
+        double threshold = this.snapThresholdCanvas();
         if (this.splitUploads) {
             // Fixed rows×cols aspect: the wheel/+/- change the square cell size.
             int cellStep = fine ? Math.max(2, this.cellSize / 16) : Math.max(8, this.cellSize / 8);
-            this.cellSize += dir * cellStep;
-            this.applyShape();
+            int rawCell = clamp(this.cellSize + dir * cellStep, this.minCellSide(), this.maxCellSide());
+            int centerX = this.selX + this.selW / 2;
+            int centerY = this.selY + this.selH / 2;
+            double bestCell = rawCell;
+            boolean found = false;
+            double bestDiff = Double.MAX_VALUE;
+            int bestTarget = 0;
+            boolean bestIsX = true;
+            for (int target : this.snapTargetsX()) {
+                double[] candidates = {
+                        2.0 * (centerX - target) / Math.max(1, this.gridCols),
+                        2.0 * (target - centerX) / Math.max(1, this.gridCols)};
+                for (double candidate : candidates) {
+                    double diff = Math.abs(candidate - rawCell);
+                    if (candidate >= this.minCellSide() && candidate <= this.maxCellSide()
+                            && diff <= threshold / Math.max(1, this.gridCols) && diff < bestDiff) {
+                        bestDiff = diff;
+                        bestCell = candidate;
+                        bestTarget = target;
+                        bestIsX = true;
+                        found = true;
+                    }
+                }
+            }
+            for (int target : this.snapTargetsY()) {
+                double[] candidates = {
+                        2.0 * (centerY - target) / Math.max(1, this.gridRows),
+                        2.0 * (target - centerY) / Math.max(1, this.gridRows)};
+                for (double candidate : candidates) {
+                    double diff = Math.abs(candidate - rawCell);
+                    if (candidate >= this.minCellSide() && candidate <= this.maxCellSide()
+                            && diff <= threshold / Math.max(1, this.gridRows) && diff < bestDiff) {
+                        bestDiff = diff;
+                        bestCell = candidate;
+                        bestTarget = target;
+                        bestIsX = false;
+                        found = true;
+                    }
+                }
+            }
+            if (found) {
+                // Exact target alignment wins over the 8px cell rounding.
+                this.cellSize = clamp((int) Math.round(bestCell), this.minCellSide(), this.maxCellSide());
+                if (bestIsX) {
+                    this.snapGuideX = bestTarget;
+                } else {
+                    this.snapGuideY = bestTarget;
+                }
+                this.snapGuideUntil = System.currentTimeMillis() + 180;
+                this.selW = this.cellSize * this.gridCols;
+                this.selH = this.cellSize * this.gridRows;
+                this.selX = centerX - this.selW / 2;
+                this.selY = centerY - this.selH / 2;
+                this.clampSelectionPos();
+            } else {
+                this.cellSize = rawCell;
+                this.applyShape();
+            }
             return;
         }
         int step = fine ? Math.max(2, this.selW / 16) : Math.max(8, this.selW / 8);
@@ -1181,6 +1374,50 @@ public class ImageCropScreen extends Screen {
         }
         int centerX = this.selX + this.selW / 2;
         int centerY = this.selY + this.selH / 2;
+        if (threshold > 0) {
+            int best = newSize;
+            boolean found = false;
+            double bestDiff = Double.MAX_VALUE;
+            int bestTarget = 0;
+            boolean bestIsX = true;
+            for (int target : this.snapTargetsX()) {
+                int[] candidates = {2 * (centerX - target), 2 * (target - centerX)};
+                for (int candidate : candidates) {
+                    double diff = Math.abs(candidate - newSize);
+                    if (candidate >= MIN_SIZE && candidate <= this.canvasSide
+                            && diff <= threshold && diff < bestDiff) {
+                        bestDiff = diff;
+                        best = candidate;
+                        bestTarget = target;
+                        bestIsX = true;
+                        found = true;
+                    }
+                }
+            }
+            for (int target : this.snapTargetsY()) {
+                int[] candidates = {2 * (centerY - target), 2 * (target - centerY)};
+                for (int candidate : candidates) {
+                    double diff = Math.abs(candidate - newSize);
+                    if (candidate >= MIN_SIZE && candidate <= this.canvasSide
+                            && diff <= threshold && diff < bestDiff) {
+                        bestDiff = diff;
+                        best = candidate;
+                        bestTarget = target;
+                        bestIsX = false;
+                        found = true;
+                    }
+                }
+            }
+            if (found) {
+                newSize = best;
+                if (bestIsX) {
+                    this.snapGuideX = bestTarget;
+                } else {
+                    this.snapGuideY = bestTarget;
+                }
+                this.snapGuideUntil = System.currentTimeMillis() + 180;
+            }
+        }
         this.selW = newSize;
         this.selH = newSize;
         this.selX = clamp(centerX - newSize / 2, 0, this.canvasSide - newSize);
