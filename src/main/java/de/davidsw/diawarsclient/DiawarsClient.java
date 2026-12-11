@@ -67,6 +67,7 @@ public class DiawarsClient implements ClientModInitializer {
 		// registered before Options is created (KeyMappingHelper throws after).
 		KeyMappingHelper.registerKeyMapping(MenuKeyBinding.create(MOD_ID));
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(AfkActivityPayload.TYPE, AfkActivityPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(HandshakePayload.TYPE, HandshakePayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImagePayload.TYPE, ImagePayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageRequestPayload.TYPE, ImageRequestPayload.CODEC);
@@ -233,6 +234,10 @@ public class DiawarsClient implements ClientModInitializer {
 				&& ClientPlayNetworking.canSend(MenuPreviewRequestPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendMenuPreview(json));
+		AfkActivityTracker.init(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(AfkActivityPayload.TYPE)
+				&& Minecraft.getInstance().getConnection() != null
+				&& sendAfkActivity(json));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			// Only the state; the probe itself is sent by ServerHandshake.tick()
@@ -248,6 +253,7 @@ public class DiawarsClient implements ClientModInitializer {
 			ImageUploader.clearQueue();
 			ImageDownloader.clearSession(client);
 			MenuCache.clear();
+			AfkActivityTracker.reset();
 			MenuStartLocation.clear();
 			MenuPreviewCache.clear(client);
 			MenuViewerIcons.clear();
@@ -257,6 +263,7 @@ public class DiawarsClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			ServerHandshake.tick(client);
 			MenuKeyBinding.tick(client);
+			AfkActivityTracker.tick(client);
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;
 				ImageUploadScreen uploadScreen = new ImageUploadScreen();
@@ -403,6 +410,15 @@ public class DiawarsClient implements ClientModInitializer {
 		while (sent < 8 && ImageUploader.hasQueued() && ClientPlayNetworking.canSend(ImagePayload.TYPE)) {
 			ClientPlayNetworking.send(new ImagePayload(ImageUploader.poll()));
 			sent++;
+		}
+	}
+
+	private static boolean sendAfkActivity(String json) {
+		try {
+			ClientPlayNetworking.send(new AfkActivityPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
 		}
 	}
 
