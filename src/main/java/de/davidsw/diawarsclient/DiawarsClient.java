@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -61,6 +62,10 @@ public class DiawarsClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		// Menu opener key: a real vanilla KeyMapping, so it appears in the
+		// Minecraft control settings and persists in options.txt. Must be
+		// registered before Options is created (KeyMappingHelper throws after).
+		KeyMappingHelper.registerKeyMapping(MenuKeyBinding.create(MOD_ID));
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(HandshakePayload.TYPE, HandshakePayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImagePayload.TYPE, ImagePayload.CODEC);
@@ -250,6 +255,7 @@ public class DiawarsClient implements ClientModInitializer {
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			ServerHandshake.tick(client);
+			MenuKeyBinding.tick(client);
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;
 				ImageUploadScreen uploadScreen = new ImageUploadScreen();

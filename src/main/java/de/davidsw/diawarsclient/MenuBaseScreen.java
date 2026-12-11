@@ -25,6 +25,23 @@ public abstract class MenuBaseScreen extends Screen {
         this.parent = parent;
     }
 
+    /**
+     * Pressing the configured menu key while a menu screen is open closes the
+     * whole menu back to the game (the tick-side opener in
+     * {@link MenuKeyBinding#tick} only sees presses with no screen open).
+     * Checked after {@code super} so focused widgets (text fields, buttons)
+     * keep consuming their keys first.
+     */
+    @Override
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        boolean handled = super.keyPressed(event);
+        if (!handled && MenuKeyBinding.matches(event)) {
+            closeToGame();
+            return true;
+        }
+        return handled;
+    }
+
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
         boolean result = super.mouseClicked(event, doubleClick);
