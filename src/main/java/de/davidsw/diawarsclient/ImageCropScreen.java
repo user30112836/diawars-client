@@ -1,6 +1,5 @@
 package de.davidsw.diawarsclient;
 
-import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -59,13 +58,6 @@ public class ImageCropScreen extends Screen {
     private Button retryLoadButton;
     /** Picker instance to return to (preserves its folder/path/name state). */
     private ImageUploadScreen uploadScreen;
-    /** Gallery slot accounting from the cached "image" section, -1 = unknown. */
-    private int slotCount = -1;
-    private int slotLimit;
-    private JsonObject lastSlotData;
-    /** Source format from the header probe (PNG/JPG/GIF/…), may be null. */
-    private String imageFormat;
-
     /** Split mode: the selection yields a rows×cols grid of images. */
     private boolean splitUploads;
     /** Grid shape, 1..{@link ImageUploader#MAX_GRID} per direction. */
@@ -117,8 +109,6 @@ public class ImageCropScreen extends Screen {
     /** False after an init() re-run until the steppers are re-added. */
     private boolean steppersAttached;
     private StringWidget infoLine;
-    private StringWidget detailLine;
-    private String lastDetail = "";
     private String lastInfo = "";
 
     public ImageCropScreen(File sourceFile, String uploadName) {
@@ -152,18 +142,14 @@ public class ImageCropScreen extends Screen {
         int[] bottom = UiFit.fit(new int[]{110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
         int[] split = UiFit.fit(new int[]{118, 132, 132}, 6, Math.max(1, this.width - 20), 40, 4);
 
-        this.infoLine = new StringWidget(20, this.height - 92, this.width - 40, 12,
+        // The one line under the preview: selection measurements (or, during
+        // an upload, the progress). The file name sits at the top instead.
+        this.infoLine = new StringWidget(20, this.height - 80, this.width - 40, 12,
                 Component.literal(savedInfo), this.font);
         this.addRenderableWidget(this.infoLine);
-        this.detailLine = new StringWidget(20, this.height - 80, this.width - 40, 12,
-                Component.literal(this.lastDetail), this.font);
-        this.addRenderableWidget(this.detailLine);
-        this.addRenderableWidget(new StringWidget(20, this.height - 68, this.width - 40, 12,
-                this.clippedText("Ziehen: verschieben · Ecken ziehen / Mausrad: Größe · Pfeiltasten: fein verschieben"),
-                this.font));
 
         this.splitButton = Button.builder(Component.literal(splitToggleLabel()),
-                button -> this.onSplitToggle()).bounds(20, this.height - 52, split[0], 20).build();
+                button -> this.onSplitToggle()).bounds(20, this.height - 60, split[0], 20).build();
         this.splitButton.setTooltip(Tooltip.create(Component.literal(
                 "Teilt die Auswahl in Zeilen×Spalten gleich große Bilder auf (jedes wird einzeln hochgeladen)")));
         this.addRenderableWidget(this.splitButton);
@@ -200,19 +186,12 @@ public class ImageCropScreen extends Screen {
         this.addRenderableWidget(CloseButton.createBack(b -> this.backToUpload()));
         this.addRenderableWidget(CloseButton.create(b -> this.closeDialog()));
 
-        // Slot accounting (count/limit) from the cached gallery section; if
-        // this screen was opened via /image upload there is none yet, so fetch it.
-        if (MenuCache.get("image", "0") == null) {
-            MenuCache.fetch("image", "0");
-        }
-
         // Load-error retry, shown centered under the error text while broken.
         int retryLoadW = Math.min(110, Math.max(60, this.width - 20));
         this.retryLoadButton = Button.builder(Component.literal("Erneut laden"),
                 button -> {
                     this.loadError = null;
                     this.lastInfo = "";
-                    this.lastDetail = "";
                     this.startLoading();
                 })
                 .bounds((this.width - retryLoadW) / 2, this.height / 2 + 16, retryLoadW, 20).build();
@@ -396,13 +375,12 @@ public class ImageCropScreen extends Screen {
             }
             final NativeImage loaded = image;
             final String loadError = error;
-            final String format = ImageUploader.probeImage(file).format();
-            this.minecraft.execute(() -> this.loadFinished(loaded, loadError, format));
+            this.minecraft.execute(() -> this.loadFinished(loaded, loadError));
         });
     }
 
     /** Installs the decoded preview on the client thread. */
-    private void loadFinished(NativeImage image, String error, String format) {
+    private void loadFinished(NativeImage image, String error) {
         this.loadingPreview = false;
         if (this.screenRemoved) {
             if (image != null) {
@@ -416,7 +394,6 @@ public class ImageCropScreen extends Screen {
         }
         this.imageWidth = image.getWidth();
         this.imageHeight = image.getHeight();
-        this.imageFormat = format;
         this.minecraft.getTextureManager().release(PREVIEW_ID);
         this.previewTexture = new DynamicTexture(() -> "diawars crop preview", image);
         this.minecraft.getTextureManager().register(PREVIEW_ID, this.previewTexture);
@@ -449,7 +426,6 @@ public class ImageCropScreen extends Screen {
     @Override
     public void tick() {
         boolean ready = this.previewTexture != null;
-        this.updateSlotInfo();
         if (this.retryLoadButton != null) {
             this.retryLoadButton.visible = !ready && this.loadError != null
                     && !this.loadingPreview && !this.uploadActive;
@@ -475,26 +451,10 @@ public class ImageCropScreen extends Screen {
         }
         this.setSteppersActive(ready);
         if (ready) {
-            String info;
-            if (this.splitUploads) {
-                int count = this.gridRows * this.gridCols;
-                info = "\"" + this.uploadName + "\" · " + this.gridRows + "×" + this.gridCols
-                        + " Aufteilung → " + count + " Bilder "
-                        + ImageUploader.segmentName(this.uploadName, 1) + " … "
-                        + ImageUploader.segmentName(this.uploadName, count)
-                        + " · Zelle " + this.cellSize + "x" + this.cellSize;
-            } else {
-                info = "\"" + this.uploadName + "\" · Auswahl "
-                        + this.selW + "x" + this.selH + " (volle Auflösung)";
-            }
+            String info = this.currentInfoText();
             if (!info.equals(this.lastInfo)) {
                 this.lastInfo = info;
                 this.infoLine.setMessage(this.clippedText(info));
-            }
-            String detail = this.detailText();
-            if (!detail.equals(this.lastDetail)) {
-                this.lastDetail = detail;
-                this.detailLine.setMessage(this.clippedText(detail).withStyle(ChatFormatting.GRAY));
             }
         } else if (this.loadingPreview) {
             if (!this.lastInfo.isEmpty()) {
@@ -507,49 +467,17 @@ public class ImageCropScreen extends Screen {
         }
     }
 
-    /** Second info line: source facts, downscale warnings, free gallery slots. */
-    private String detailText() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("Bild: ").append(this.imageWidth).append("×").append(this.imageHeight);
-        if (this.imageFormat != null && !this.imageFormat.isBlank()) {
-            sb.append(" · ").append(this.imageFormat.toUpperCase(java.util.Locale.ROOT));
-            if (this.imageFormat.equalsIgnoreCase("gif")) {
-                sb.append(" (nur 1. Bild)");
-            }
-        }
-        sb.append(" · ").append(ImageUploader.formatBytes(this.sourceFile.length()));
+    /** The measurements line under the preview (selection size / split result). */
+    private String currentInfoText() {
         if (this.splitUploads) {
-            if (this.cellSize > ImageUploader.SPLIT_MAX_CELL) {
-                sb.append(" · Zellen werden auf ").append(ImageUploader.SPLIT_MAX_CELL).append("px verkleinert");
-            }
-        } else if (this.selW > ImageUploader.MAX_DIMENSION) {
-            sb.append(" · wird auf ").append(ImageUploader.MAX_DIMENSION).append("px verkleinert");
+            int count = this.gridRows * this.gridCols;
+            return this.gridRows + "×" + this.gridCols
+                    + " Aufteilung → " + count + " Bilder "
+                    + ImageUploader.segmentName(this.uploadName, 1) + " … "
+                    + ImageUploader.segmentName(this.uploadName, count)
+                    + " · Zelle " + this.cellSize + "×" + this.cellSize;
         }
-        if (this.slotLimit > 0 && this.slotCount >= 0) {
-            int needed = this.splitUploads ? this.gridRows * this.gridCols : 1;
-            sb.append(" · Plätze: ").append(this.slotCount).append("/").append(this.slotLimit)
-                    .append(" belegt, Upload braucht ").append(needed);
-            if (this.slotCount + needed > this.slotLimit) {
-                sb.append(" – nicht genug frei!");
-            }
-        }
-        return sb.toString();
-    }
-
-    /** Polls the cached gallery section for count/limit (slot accounting). */
-    private void updateSlotInfo() {
-        JsonObject data = MenuCache.get("image", "0");
-        if (data == null || data == this.lastSlotData) {
-            return;
-        }
-        this.lastSlotData = data;
-        if (data.has("count") && data.get("count").isJsonPrimitive()) {
-            this.slotCount = data.get("count").getAsInt();
-        }
-        if (data.has("limit") && data.get("limit").isJsonPrimitive()) {
-            this.slotLimit = data.get("limit").getAsInt();
-        }
-        this.lastDetail = "";
+        return "Auswahl " + this.selW + "×" + this.selH;
     }
 
     private void setSteppersActive(boolean active) {
@@ -656,14 +584,11 @@ public class ImageCropScreen extends Screen {
         this.uploadDone = false;
         this.uploadError = null;
         this.wasBusy = false;
-        this.lastInfo = "";
-        this.infoLine.setMessage(this.clippedText("Upload abgebrochen.")
+        // Keep the note in the measurements line until the selection changes:
+        // tick() only overwrites it when the measurements text differs.
+        this.lastInfo = this.currentInfoText();
+        this.infoLine.setMessage(this.clippedText("Upload abgebrochen – Auswahl unverändert.")
                 .withStyle(ChatFormatting.YELLOW));
-        // Detail line keeps the note: its text only refreshes on change.
-        if (this.detailLine != null) {
-            this.detailLine.setMessage(Component.literal("Upload abgebrochen – Auswahl unverändert.")
-                    .withStyle(ChatFormatting.YELLOW));
-        }
     }
 
     private void closeDialog() {
@@ -685,6 +610,14 @@ public class ImageCropScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
         extractor.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
+        // Upload name at the top, under the title.
+        String displayName = this.uploadName;
+        int nameMaxW = Math.max(10, this.width - 40);
+        if (this.font.width(displayName) > nameMaxW) {
+            displayName = this.font.plainSubstrByWidth(displayName,
+                    Math.max(1, nameMaxW - this.font.width("…"))) + "…";
+        }
+        extractor.centeredText(this.font, Component.literal(displayName), this.width / 2, 24, 0xFFAAAAAA);
         if (this.previewTexture == null) {
             if (this.loadError != null) {
                 extractor.centeredText(this.font, Component.literal(this.loadError).withStyle(ChatFormatting.RED),
@@ -813,7 +746,7 @@ public class ImageCropScreen extends Screen {
         if (this.uploadActive) {
             int barX = 20;
             int barW = Math.max(1, this.width - 40);
-            int barY = this.height - 100;
+            int barY = this.height - 88;
             extractor.fill(barX, barY, barX + barW, barY + 4, 0xFF2E2E2E);
             extractor.outline(barX - 1, barY - 1, barW + 2, 6, 0xFF808080);
             double progress = ImageUploader.uploadProgress();
@@ -1040,7 +973,7 @@ public class ImageCropScreen extends Screen {
                     button -> this.onShapeDelta(false, 1)).build();
             this.colsPlusButton.setTooltip(Tooltip.create(Component.literal("Eine Spalte mehr (1–5)")));
         }
-        int y = this.height - 52;
+        int y = this.height - 60;
         int[] sub = UiFit.fit(new int[]{26, 80, 26}, 4, Math.max(1, this.stepperWidth), 18, 2);
         int subGap = sub[3];
         this.rowsMinusButton.setPosition(this.rowsX, y);
@@ -1258,7 +1191,7 @@ public class ImageCropScreen extends Screen {
 
     private double previewScale() {
         int availW = this.width - 40;
-        int availH = (this.height - 104) - 30;
+        int availH = (this.height - 96) - 38;
         return Math.min((double) availW / this.boundSide(), (double) availH / this.boundSide());
     }
 
@@ -1275,7 +1208,7 @@ public class ImageCropScreen extends Screen {
     }
 
     private int previewY() {
-        return 30 + (((this.height - 104) - 30) - this.previewDrawH()) / 2;
+        return 38 + (((this.height - 96) - 38) - this.previewDrawH()) / 2;
     }
 
     private boolean inPreview(double mouseX, double mouseY) {
