@@ -110,6 +110,9 @@ public class ImageCropScreen extends Screen {
 
     private Button confirmButton;
     private Button wholeImageButton;
+    private Button snapToggleButton;
+    /** Snapping master switch (bottom-row toggle, default on, per screen). */
+    private boolean snappingEnabled = true;
     private Button splitButton;
     private Button rowsMinusButton;
     private Button rowsValueButton;
@@ -154,7 +157,7 @@ public class ImageCropScreen extends Screen {
         // Scale the two button rows down on narrow GUI widths (see UiFit):
         // 4:3/5:4 screens or large GUI scale make the GUI much narrower than
         // the 16:9 layout the fixed rows were designed for.
-        int[] bottom = UiFit.fit(new int[]{110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
+        int[] bottom = UiFit.fit(new int[]{110, 110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
         int[] split = UiFit.fit(new int[]{118, 132, 132}, 6, Math.max(1, this.width - 20), 40, 4);
 
         // The one line under the preview: selection measurements (or, during
@@ -175,23 +178,34 @@ public class ImageCropScreen extends Screen {
             this.addShapeButtons();
         }
 
-        // Bottom row: just "Ganzes Bild" + "Hochladen", centred as a pair.
+        // Bottom row: "Einrasten" toggle · "Ganzes Bild" · "Hochladen", centred.
         // Resizing is done by dragging corners / mouse wheel / −/+ keys, and
         // back navigation is the top-left back icon (plus ESC).
         int buttonWidth = bottom[0];
-        int gap = bottom[2];
-        int rowWidth = bottom[0] + bottom[1] + gap;
+        int gap = bottom[3];
+        int rowWidth = bottom[0] + bottom[1] + bottom[2] + gap * 2;
         int buttonX = (this.width - rowWidth) / 2;
         int buttonY = this.height - 30;
+        this.snapToggleButton = Button.builder(Component.literal(snapToggleLabel()),
+                button -> {
+                    this.snappingEnabled = !this.snappingEnabled;
+                    this.snapGuideX = null;
+                    this.snapGuideY = null;
+                    button.setMessage(Component.literal(snapToggleLabel()));
+                })
+                .bounds(buttonX, buttonY, buttonWidth, 20).build();
+        this.snapToggleButton.setTooltip(Tooltip.create(
+                Component.literal("Beim Ziehen an Kanten/Mitten einrasten")));
+        this.addRenderableWidget(this.snapToggleButton);
         this.wholeImageButton = Button.builder(Component.literal("Ganzes Bild"),
                 button -> this.fitWholeImage())
-                .bounds(buttonX, buttonY, buttonWidth, 20).build();
+                .bounds(buttonX + buttonWidth + gap, buttonY, bottom[1], 20).build();
         this.wholeImageButton.setTooltip(Tooltip.create(Component.literal(
                 "Ganzes Bild inkl. transparentem Rand")));
         this.addRenderableWidget(this.wholeImageButton);
         this.confirmButton = Button.builder(Component.literal("Hochladen"),
                 button -> this.onConfirm())
-                .bounds(buttonX + buttonWidth + gap, buttonY, bottom[1], 20).build();
+                .bounds(buttonX + (buttonWidth + gap) * 2, buttonY, bottom[2], 20).build();
         this.confirmButton.setTooltip(Tooltip.create(
                 Component.literal("Upload starten")));
         this.addRenderableWidget(this.confirmButton);
@@ -352,7 +366,7 @@ public class ImageCropScreen extends Screen {
                         : (this.dragAnchorX - target) / (double) Math.max(1, this.gridCols);
                 double diff = Math.abs(candidate - rawCell);
                 if (candidate >= this.minCellSide() && candidate <= this.maxCellSide()
-                        && diff <= threshold / Math.max(1, this.gridCols) && diff < bestDiff) {
+                        && threshold > 0 && diff <= threshold / Math.max(1, this.gridCols) && diff < bestDiff) {
                     bestDiff = diff;
                     bestCell = candidate;
                     bestTarget = target;
@@ -366,7 +380,7 @@ public class ImageCropScreen extends Screen {
                         : (this.dragAnchorY - target) / (double) Math.max(1, this.gridRows);
                 double diff = Math.abs(candidate - rawCell);
                 if (candidate >= this.minCellSide() && candidate <= this.maxCellSide()
-                        && diff <= threshold / Math.max(1, this.gridRows) && diff < bestDiff) {
+                        && threshold > 0 && diff <= threshold / Math.max(1, this.gridRows) && diff < bestDiff) {
                     bestDiff = diff;
                     bestCell = candidate;
                     bestTarget = target;
@@ -405,6 +419,9 @@ public class ImageCropScreen extends Screen {
 
     /** Snap radius in canvas pixels: ~7px on screen at the current zoom. */
     private double snapThresholdCanvas() {
+        if (!this.snappingEnabled) {
+            return 0;
+        }
         double scale = this.previewScale();
         return scale > 0 ? 7.0 / scale : 0;
     }
@@ -556,6 +573,9 @@ public class ImageCropScreen extends Screen {
     private void snapKeyboardMove(int prevX, int prevY, int dx, int dy) {
         this.snapGuideX = null;
         this.snapGuideY = null;
+        if (!this.snappingEnabled) {
+            return;
+        }
         if (dx != 0) {
             int bestDelta = 0;
             boolean found = false;
@@ -734,10 +754,12 @@ public class ImageCropScreen extends Screen {
             if (this.splitButton != null) this.splitButton.active = false;
             this.setSteppersActive(false);
             if (this.wholeImageButton != null) this.wholeImageButton.visible = false;
+            if (this.snapToggleButton != null) this.snapToggleButton.visible = false;
             tickUpload();
             return;
         }
         if (this.wholeImageButton != null) this.wholeImageButton.visible = true;
+        if (this.snapToggleButton != null) this.snapToggleButton.visible = true;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = false;
         if (this.newUploadButton != null) this.newUploadButton.visible = false;
         if (this.retryButton != null) this.retryButton.visible = false;
@@ -1322,7 +1344,7 @@ public class ImageCropScreen extends Screen {
                 for (double candidate : candidates) {
                     double diff = Math.abs(candidate - rawCell);
                     if (candidate >= this.minCellSide() && candidate <= this.maxCellSide()
-                            && diff <= threshold / Math.max(1, this.gridCols) && diff < bestDiff) {
+                            && threshold > 0 && diff <= threshold / Math.max(1, this.gridCols) && diff < bestDiff) {
                         bestDiff = diff;
                         bestCell = candidate;
                         bestTarget = target;
@@ -1338,7 +1360,7 @@ public class ImageCropScreen extends Screen {
                 for (double candidate : candidates) {
                     double diff = Math.abs(candidate - rawCell);
                     if (candidate >= this.minCellSide() && candidate <= this.maxCellSide()
-                            && diff <= threshold / Math.max(1, this.gridRows) && diff < bestDiff) {
+                            && threshold > 0 && diff <= threshold / Math.max(1, this.gridRows) && diff < bestDiff) {
                         bestDiff = diff;
                         bestCell = candidate;
                         bestTarget = target;
@@ -1462,6 +1484,10 @@ public class ImageCropScreen extends Screen {
     private void applyGridClamp() {
         this.cellSize = Math.max(this.cellSize, Math.min(64, maxCellSide()));
         this.applyShape();
+    }
+
+    private String snapToggleLabel() {
+        return this.snappingEnabled ? "Einrasten: An" : "Einrasten: Aus";
     }
 
     private String splitToggleLabel() {
