@@ -406,9 +406,6 @@ public class ImageCropScreen extends Screen {
             for (int i = 1; i < this.gridCols; i++) {
                 targets.add(this.frameX0() + i * this.cellSize);
             }
-        } else {
-            targets.add(this.canvasSide / 3);
-            targets.add(2 * this.canvasSide / 3);
         }
         return targets;
     }
@@ -428,9 +425,6 @@ public class ImageCropScreen extends Screen {
             for (int i = 1; i < this.gridRows; i++) {
                 targets.add(this.frameY0() + i * this.cellSize);
             }
-        } else {
-            targets.add(this.canvasSide / 3);
-            targets.add(2 * this.canvasSide / 3);
         }
         return targets;
     }
@@ -929,17 +923,6 @@ public class ImageCropScreen extends Screen {
         }
         // NOTE: outline takes x/y plus width/height (not two corners).
         extractor.outline(sx0, sy0, sx1 - sx0, sy1 - sy0, 0xFFFFFFFF);
-
-        if (!this.splitUploads) {
-            // Faint thirds grid helps composing the square cut.
-            int thirdColor = 0x40FFFFFF;
-            int tw = Math.max(1, (sx1 - sx0) / 3);
-            int th = Math.max(1, (sy1 - sy0) / 3);
-            for (int i = 1; i <= 2; i++) {
-                extractor.fill(sx0 + tw * i, sy0, sx0 + tw * i + 1, sy1, thirdColor);
-                extractor.fill(sx0, sy0 + th * i, sx1, sy0 + th * i + 1, thirdColor);
-            }
-        }
 
         // Corner resize handles (draggable; highlighted under the cursor).
         if (!this.uploadActive) {
