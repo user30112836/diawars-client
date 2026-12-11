@@ -1,5 +1,6 @@
 package de.davidsw.diawarsclient;
 
+import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -60,6 +61,14 @@ public class ImageCropScreen extends Screen {
     private ImageUploadScreen uploadScreen;
     /** Split mode: the selection yields a rows×cols grid of images. */
     private boolean splitUploads;
+    /** Toggle cycle state: 0 off, 1 preset 2×2, 2 preset 3×3, 3 free (steppers). */
+    private int splitMode;
+    /** Last "Ganzes Bild" checkmark state shown on the button. */
+    private boolean wholeLabelShown;
+    /** Gallery slot accounting for the split warning, -1 = unknown. */
+    private int slotCount = -1;
+    private int slotLimit;
+    private JsonObject lastSlotData;
     /** Grid shape, 1..{@link ImageUploader#MAX_GRID} per direction. */
     private int gridRows = 2;
     private int gridCols = 2;
@@ -151,7 +160,7 @@ public class ImageCropScreen extends Screen {
         this.splitButton = Button.builder(Component.literal(splitToggleLabel()),
                 button -> this.onSplitToggle()).bounds(20, this.height - 60, split[0], 20).build();
         this.splitButton.setTooltip(Tooltip.create(Component.literal(
-                "Teilt die Auswahl in Zeilen×Spalten gleich große Bilder auf (jedes wird einzeln hochgeladen)")));
+                "Klick wechselt: Aus → 2×2 → 3×3 → Frei (eigene Zeilen/Spalten über die Schalter darunter)")));
         this.addRenderableWidget(this.splitButton);
         this.rowsX = 20 + split[0] + split[3];
         this.colsX = this.rowsX + split[1] + split[3];
@@ -185,6 +194,12 @@ public class ImageCropScreen extends Screen {
         // closes the whole dialog to the game. See CloseButton.
         this.addRenderableWidget(CloseButton.createBack(b -> this.backToUpload()));
         this.addRenderableWidget(CloseButton.create(b -> this.closeDialog()));
+
+        // Slot accounting for the split warning: refresh the cached gallery
+        // section (the server pre-check stays authoritative).
+        if (MenuCache.get("image", "0") == null) {
+            MenuCache.fetch("image", "0");
+        }
 
         // Load-error retry, shown centered under the error text while broken.
         int retryLoadW = Math.min(110, Math.max(60, this.width - 20));
@@ -245,6 +260,22 @@ public class ImageCropScreen extends Screen {
         return Component.literal(this.font.plainSubstrByWidth(text, usable) + "…");
     }
 
+    /** Dashed rectangle outline (split frame), distinct from the solid selection. */
+    private void drawDashedOutline(GuiGraphicsExtractor extractor, int x0, int y0, int x1, int y1, int color) {
+        int dash = 6;
+        int gap = 4;
+        for (int x = x0; x < x1; x += dash + gap) {
+            int xe = Math.min(x1, x + dash);
+            extractor.fill(x, y0, xe, y0 + 1, color);
+            extractor.fill(x, y1 - 1, xe, y1, color);
+        }
+        for (int y = y0; y < y1; y += dash + gap) {
+            int ye = Math.min(y1, y + dash);
+            extractor.fill(x0, y, x0 + 1, ye, color);
+            extractor.fill(x1 - 1, y, x1, ye, color);
+        }
+    }
+
     /** Draws an 8px checkerboard (transparency cue) clipped to the rect. */
     private void fillChecker(GuiGraphicsExtractor extractor, int x0, int y0, int x1, int y1) {
         if (x1 <= x0 || y1 <= y0) {
@@ -302,8 +333,11 @@ public class ImageCropScreen extends Screen {
         if (this.splitUploads) {
             double cellDelta = (growX / Math.max(1, this.gridCols)
                     + growY / Math.max(1, this.gridRows)) / 2.0;
-            this.cellSize = clamp(this.dragStartCell + (int) Math.round(cellDelta),
+            int rawCell = clamp(this.dragStartCell + (int) Math.round(cellDelta),
                     this.minCellSide(), this.maxCellSide());
+            this.cellSize = rawCell >= this.maxCellSide()
+                    ? this.maxCellSide()
+                    : clamp(Math.round(rawCell / 8.0f) * 8, this.minCellSide(), this.maxCellSide());
             this.selW = this.cellSize * this.gridCols;
             this.selH = this.cellSize * this.gridRows;
         } else {
@@ -426,6 +460,7 @@ public class ImageCropScreen extends Screen {
     @Override
     public void tick() {
         boolean ready = this.previewTexture != null;
+        this.updateSlotInfo();
         if (this.retryLoadButton != null) {
             this.retryLoadButton.visible = !ready && this.loadError != null
                     && !this.loadingPreview && !this.uploadActive;
@@ -451,10 +486,19 @@ public class ImageCropScreen extends Screen {
         }
         this.setSteppersActive(ready);
         if (ready) {
+            boolean whole = this.splitUploads
+                    ? this.cellSize >= this.maxCellSide()
+                    : this.selW >= this.canvasSide;
+            if (whole != this.wholeLabelShown) {
+                this.wholeLabelShown = whole;
+                this.wholeImageButton.setMessage(Component.literal(whole ? "Ganzes Bild ✓" : "Ganzes Bild"));
+            }
             String info = this.currentInfoText();
             if (!info.equals(this.lastInfo)) {
                 this.lastInfo = info;
-                this.infoLine.setMessage(this.clippedText(info));
+                this.infoLine.setMessage(this.slotShortage()
+                        ? this.clippedText(info).withStyle(ChatFormatting.RED)
+                        : this.clippedText(info));
             }
         } else if (this.loadingPreview) {
             if (!this.lastInfo.isEmpty()) {
@@ -471,13 +515,44 @@ public class ImageCropScreen extends Screen {
     private String currentInfoText() {
         if (this.splitUploads) {
             int count = this.gridRows * this.gridCols;
-            return this.gridRows + "×" + this.gridCols
+            String text = this.gridRows + "×" + this.gridCols
                     + " Aufteilung → " + count + " Bilder "
                     + ImageUploader.segmentName(this.uploadName, 1) + " … "
                     + ImageUploader.segmentName(this.uploadName, count)
                     + " · Zelle " + this.cellSize + "×" + this.cellSize;
+            if (this.slotLimit > 0 && this.slotCount >= 0) {
+                int free = this.slotLimit - this.slotCount;
+                if (count > free) {
+                    text += " · nicht genug Plätze frei (noch " + free + ")";
+                } else if (free - count <= 2) {
+                    text += " · noch " + free + " Plätze frei";
+                }
+            }
+            return text;
         }
         return "Auswahl " + this.selW + "×" + this.selH;
+    }
+
+    /** True when the cached gallery counts cannot hold the current split. */
+    private boolean slotShortage() {
+        return this.splitUploads && this.slotLimit > 0 && this.slotCount >= 0
+                && this.gridRows * this.gridCols > this.slotLimit - this.slotCount;
+    }
+
+    /** Polls the cached gallery section for count/limit (split warning). */
+    private void updateSlotInfo() {
+        JsonObject data = MenuCache.get("image", "0");
+        if (data == null || data == this.lastSlotData) {
+            return;
+        }
+        this.lastSlotData = data;
+        if (data.has("count") && data.get("count").isJsonPrimitive()) {
+            this.slotCount = data.get("count").getAsInt();
+        }
+        if (data.has("limit") && data.get("limit").isJsonPrimitive()) {
+            this.slotLimit = data.get("limit").getAsInt();
+        }
+        this.lastInfo = "";
     }
 
     private void setSteppersActive(boolean active) {
@@ -651,7 +726,7 @@ public class ImageCropScreen extends Screen {
             int fy0 = canvasY0 + (int) Math.round(this.frameY0() * scale);
             int fx1 = canvasX0 + (int) Math.round((this.frameX0() + this.frameW()) * scale);
             int fy1 = canvasY0 + (int) Math.round((this.frameY0() + this.frameH()) * scale);
-            extractor.outline(fx0, fy0, fx1 - fx0, fy1 - fy0, 0xFF606060);
+            this.drawDashedOutline(extractor, fx0, fy0, fx1, fy1, 0xFF909090);
         }
 
         // Image drawn inside the canvas at its centred offset.
@@ -728,17 +803,59 @@ public class ImageCropScreen extends Screen {
 
         if (this.splitUploads) {
             // Grid lines across the selection: every square cell uploads on its own.
+            int cellDraw = (int) Math.round(this.cellSize * scale);
+            int imgX0 = this.imageOffsetX();
+            int imgY0 = this.imageOffsetY();
+            int imgX1 = imgX0 + this.imageWidth;
+            int imgY1 = imgY0 + this.imageHeight;
+            for (int row = 0; row < this.gridRows; row++) {
+                for (int col = 0; col < this.gridCols; col++) {
+                    int cx0 = sx0 + col * cellDraw;
+                    int cy0 = sy0 + row * cellDraw;
+                    int cx1 = Math.min(sx1, cx0 + cellDraw);
+                    int cy1 = Math.min(sy1, cy0 + cellDraw);
+                    int cellCanvasX0 = this.selX + col * this.cellSize;
+                    int cellCanvasY0 = this.selY + row * this.cellSize;
+                    boolean fullyTransparent = cellCanvasX0 + this.cellSize <= imgX0
+                            || cellCanvasX0 >= imgX1
+                            || cellCanvasY0 + this.cellSize <= imgY0
+                            || cellCanvasY0 >= imgY1;
+                    if (fullyTransparent && cx1 > cx0 && cy1 > cy0) {
+                        // Entirely outside the image: dim + X so the wasted
+                        // (fully transparent) upload is obvious up front.
+                        extractor.fill(cx0, cy0, cx1, cy1, 0x55000000);
+                        int step = Math.max(2, (cx1 - cx0) / 16);
+                        int s = Math.max(2, (cx1 - cx0) / 18);
+                        for (int d = 0; d < cx1 - cx0; d += step) {
+                            int dy = (int) ((long) d * (cy1 - cy0) / Math.max(1, cx1 - cx0));
+                            extractor.fill(cx0 + d, cy0 + dy, Math.min(cx1, cx0 + d + s), Math.min(cy1, cy0 + dy + s), 0x90FFFFFF);
+                            extractor.fill(cx0 + d, Math.max(cy0, cy1 - dy - s), Math.min(cx1, cx0 + d + s), Math.max(cy0, cy1 - dy), 0x90FFFFFF);
+                        }
+                    }
+                }
+            }
             int gridColor = 0x90FFFFFF;
             for (int i = 1; i < this.gridCols; i++) {
-                int vx = sx0 + i * (int) Math.round(this.cellSize * scale);
+                int vx = sx0 + i * cellDraw;
                 if (vx > sx0 && vx < sx1) {
                     extractor.fill(vx, sy0, vx + 1, sy1, gridColor);
                 }
             }
             for (int i = 1; i < this.gridRows; i++) {
-                int hy = sy0 + i * (int) Math.round(this.cellSize * scale);
+                int hy = sy0 + i * cellDraw;
                 if (hy > sy0 && hy < sy1) {
                     extractor.fill(sx0, hy, sx1, hy + 1, gridColor);
+                }
+            }
+            // Cell numbers (upload order base (k), row-major) when cells are
+            // drawn large enough to carry them without clutter.
+            if (cellDraw >= 28) {
+                for (int row = 0; row < this.gridRows; row++) {
+                    for (int col = 0; col < this.gridCols; col++) {
+                        int n = row * this.gridCols + col + 1;
+                        extractor.text(this.font, Component.literal(String.valueOf(n)),
+                                sx0 + col * cellDraw + 3, sy0 + row * cellDraw + 3, 0xAAFFFFFF);
+                    }
                 }
             }
         }
@@ -843,6 +960,28 @@ public class ImageCropScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (this.previewTexture != null && !this.uploadActive) {
+            if (event.hasAltDown() && this.splitUploads) {
+                switch (event.key()) {
+                    case GLFW.GLFW_KEY_UP -> {
+                        this.onShapeDelta(true, -1);
+                        return true;
+                    }
+                    case GLFW.GLFW_KEY_DOWN -> {
+                        this.onShapeDelta(true, 1);
+                        return true;
+                    }
+                    case GLFW.GLFW_KEY_LEFT -> {
+                        this.onShapeDelta(false, -1);
+                        return true;
+                    }
+                    case GLFW.GLFW_KEY_RIGHT -> {
+                        this.onShapeDelta(false, 1);
+                        return true;
+                    }
+                    default -> {
+                    }
+                }
+            }
             int step = event.hasShiftDown() ? 10 : 1;
             switch (event.key()) {
                 case GLFW.GLFW_KEY_LEFT -> {
@@ -913,7 +1052,13 @@ public class ImageCropScreen extends Screen {
      * selection centre is preserved.
      */
     private void applyShape() {
-        this.cellSize = clamp(this.cellSize, minCellSide(), maxCellSide());
+        int clamped = clamp(this.cellSize, minCellSide(), maxCellSide());
+        // Snap to round sizes (…128, 256, 512…), but keep an exact max cell:
+        // only maxCellSide() covers the whole image, a snapped-down value
+        // would silently shrink the frame below the image.
+        this.cellSize = clamped >= maxCellSide()
+                ? maxCellSide()
+                : clamp(Math.round(clamped / 8.0f) * 8, minCellSide(), maxCellSide());
         int centerX = this.selX + this.selW / 2;
         int centerY = this.selY + this.selH / 2;
         this.selW = this.cellSize * this.gridCols;
@@ -941,7 +1086,22 @@ public class ImageCropScreen extends Screen {
     }
 
     private String splitToggleLabel() {
-        return this.splitUploads ? "Aufteilen: An" : "Aufteilen: Aus";
+        return switch (this.splitMode) {
+            case 1 -> "Aufteilen: 2×2";
+            case 2 -> "Aufteilen: 3×3";
+            case 3 -> "Aufteilen: Frei";
+            default -> "Aufteilen: Aus";
+        };
+    }
+
+    /** Refreshes the Zeilen/Spalten stepper value labels. */
+    private void refreshShapeLabels() {
+        if (this.rowsValueButton != null) {
+            this.rowsValueButton.setMessage(Component.literal(rowsValueLabel()));
+        }
+        if (this.colsValueButton != null) {
+            this.colsValueButton.setMessage(Component.literal(colsValueLabel()));
+        }
     }
 
     /**
@@ -954,24 +1114,24 @@ public class ImageCropScreen extends Screen {
         if (this.rowsMinusButton == null) {
             this.rowsMinusButton = Button.builder(Component.literal("−"),
                     button -> this.onShapeDelta(true, -1)).build();
-            this.rowsMinusButton.setTooltip(Tooltip.create(Component.literal("Eine Zeile weniger (1–5)")));
+            this.rowsMinusButton.setTooltip(Tooltip.create(Component.literal("Eine Zeile weniger (1–5, Alt+↑/↓)")));
             this.rowsValueButton = Button.builder(Component.literal(rowsValueLabel()),
                     button -> {
                     }).build();
             this.rowsValueButton.active = false;
             this.rowsPlusButton = Button.builder(Component.literal("+"),
                     button -> this.onShapeDelta(true, 1)).build();
-            this.rowsPlusButton.setTooltip(Tooltip.create(Component.literal("Eine Zeile mehr (1–5)")));
+            this.rowsPlusButton.setTooltip(Tooltip.create(Component.literal("Eine Zeile mehr (1–5, Alt+↑/↓)")));
             this.colsMinusButton = Button.builder(Component.literal("−"),
                     button -> this.onShapeDelta(false, -1)).build();
-            this.colsMinusButton.setTooltip(Tooltip.create(Component.literal("Eine Spalte weniger (1–5)")));
+            this.colsMinusButton.setTooltip(Tooltip.create(Component.literal("Eine Spalte weniger (1–5, Alt+←/→)")));
             this.colsValueButton = Button.builder(Component.literal(colsValueLabel()),
                     button -> {
                     }).build();
             this.colsValueButton.active = false;
             this.colsPlusButton = Button.builder(Component.literal("+"),
                     button -> this.onShapeDelta(false, 1)).build();
-            this.colsPlusButton.setTooltip(Tooltip.create(Component.literal("Eine Spalte mehr (1–5)")));
+            this.colsPlusButton.setTooltip(Tooltip.create(Component.literal("Eine Spalte mehr (1–5, Alt+←/→)")));
         }
         int y = this.height - 60;
         int[] sub = UiFit.fit(new int[]{26, 80, 26}, 4, Math.max(1, this.stepperWidth), 18, 2);
@@ -1009,15 +1169,32 @@ public class ImageCropScreen extends Screen {
         if (this.colsPlusButton != null) this.colsPlusButton.visible = visible;
     }
 
+    /**
+     * Toggle cycle: Aus → 2×2 → 3×3 → Frei → Aus. The presets select the
+     * grid shape and the full frame in one click; "Frei" keeps whatever the
+     * steppers/wheel set. Manual stepper use also lands in "Frei".
+     */
     private void onSplitToggle() {
-        this.splitUploads = !this.splitUploads;
+        int next = (this.splitMode + 1) % 4;
+        this.splitMode = next;
+        this.splitUploads = next != 0;
         if (this.splitButton != null) {
             this.splitButton.setMessage(Component.literal(splitToggleLabel()));
         }
         if (this.splitUploads) {
+            if (next == 1) {
+                this.gridRows = 2;
+                this.gridCols = 2;
+            } else if (next == 2) {
+                this.gridRows = 3;
+                this.gridCols = 3;
+            }
+            this.refreshShapeLabels();
             this.addShapeButtons();
-            // Default to the full grid frame: the whole image is covered.
-            this.cellSize = this.maxCellSide();
+            if (next == 1 || next == 2) {
+                // Presets cover the whole image (full grid frame).
+                this.cellSize = this.maxCellSide();
+            }
             this.applyShape();
         } else {
             this.setShapeButtonsVisible(false);
@@ -1040,17 +1217,18 @@ public class ImageCropScreen extends Screen {
         return "Spalten: " + this.gridCols;
     }
 
-    /** Stepper: clamped to 1..MAX_GRID (no wrap-around). */
+    /** Stepper: clamped to 1..MAX_GRID (no wrap-around). Manual use switches a preset to "Frei". */
     private void onShapeDelta(boolean rows, int delta) {
         if (rows) {
             this.gridRows = clamp(this.gridRows + delta, 1, ImageUploader.MAX_GRID);
-            if (this.rowsValueButton != null) {
-                this.rowsValueButton.setMessage(Component.literal(rowsValueLabel()));
-            }
         } else {
             this.gridCols = clamp(this.gridCols + delta, 1, ImageUploader.MAX_GRID);
-            if (this.colsValueButton != null) {
-                this.colsValueButton.setMessage(Component.literal(colsValueLabel()));
+        }
+        this.refreshShapeLabels();
+        if (this.splitMode == 1 || this.splitMode == 2) {
+            this.splitMode = 3;
+            if (this.splitButton != null) {
+                this.splitButton.setMessage(Component.literal(splitToggleLabel()));
             }
         }
         this.applyGridClamp();
