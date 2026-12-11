@@ -107,7 +107,7 @@ public class ImageUploadScreen extends Screen {
     private boolean wasSending;
 
     public ImageUploadScreen() {
-        super(Component.literal("Bilder hochladen · Schritt 1/2"));
+        super(Component.literal("Bild wählen · 1/2"));
     }
 
     @Override
@@ -146,11 +146,11 @@ public class ImageUploadScreen extends Screen {
         this.folderLabel = new StringWidget(margin, 52, this.width - margin * 2 - 76, 12,
                 Component.literal("Ordner: ..."), this.font);
         this.addRenderableWidget(this.folderLabel);
-        this.refreshButton = Button.builder(Component.literal("Aktualisieren"),
+        this.refreshButton = Button.builder(Component.literal("Neu laden"),
                 button -> this.refreshList())
                 .bounds(this.width - margin - 68, 46, 68, 20).build();
         this.refreshButton.setTooltip(Tooltip.create(
-                Component.literal("Dateiliste neu laden (z. B. nach dem Kopieren von Bildern in den Ordner)")));
+                Component.literal("Liste neu laden")));
         this.addRenderableWidget(this.refreshButton);
 
         int listTop = 70;
@@ -164,7 +164,7 @@ public class ImageUploadScreen extends Screen {
 
         int y = this.height - 114;
         this.addRenderableWidget(new StringWidget(margin, y, this.width - margin * 2, 10,
-                Component.literal("Eigener Pfad (optional, sonst Auswahl aus der Liste):"), this.font));
+                Component.literal("Pfad (optional):"), this.font));
         y += 12;
         String home = System.getProperty("user.home");
         String examplePath = new File(home, "Bild.png").getAbsolutePath();
@@ -189,7 +189,7 @@ public class ImageUploadScreen extends Screen {
         this.nameField = new EditBox(this.font, margin + 54, y, nameFieldW, FIELD_HEIGHT,
                 Component.literal("Name"));
         this.nameField.setMaxLength(32);
-        this.nameField.setHint(Component.literal("Dateiname auf dem Server"));
+        this.nameField.setHint(Component.literal("Name auf dem Server"));
         this.nameField.setValue(savedName);
         this.nameField.setResponder(value -> {
             if (!this.applyingAutofill) {
@@ -202,7 +202,7 @@ public class ImageUploadScreen extends Screen {
                 button -> this.resetNameFromFile())
                 .bounds(margin + 54 + nameFieldW + 8, y, resetW, FIELD_HEIGHT).build();
         this.resetNameButton.setTooltip(Tooltip.create(
-                Component.literal("Upload-Namen aus dem ausgewählten Dateinamen übernehmen")));
+                Component.literal("Name aus Dateiname übernehmen")));
         this.addRenderableWidget(this.resetNameButton);
         y += 22;
         this.selectedLine = new StringWidget(margin, y, this.width - margin * 2, 10,
@@ -229,7 +229,7 @@ public class ImageUploadScreen extends Screen {
                 button -> this.onUpload())
                 .bounds(buttonX, buttonY, buttons[0], 20).build();
         this.uploadButton.setTooltip(Tooltip.create(
-                Component.literal("Namen auf dem Server prüfen und Bild zuschneiden (Schritt 2)")));
+                Component.literal("Name prüfen, dann zuschneiden")));
         this.addRenderableWidget(this.uploadButton);
         this.addRenderableWidget(CloseButton.create(b -> this.closeDialog()));
 
@@ -263,7 +263,7 @@ public class ImageUploadScreen extends Screen {
             if (System.currentTimeMillis() - this.nameCheckSentAt > NAME_CHECK_TIMEOUT_MILLIS) {
                 this.checkingName = false;
                 ImageUploader.cancelNameCheck();
-                this.setStatus("Fehler: Der Server antwortet nicht (Namensprüfung).", ChatFormatting.RED);
+                this.setStatus("Keine Antwort vom Server (Namensprüfung).", ChatFormatting.RED);
             } else {
                 this.setStatus("Prüfe Namen …", ChatFormatting.YELLOW);
             }
@@ -272,12 +272,12 @@ public class ImageUploadScreen extends Screen {
             this.setStatus(ImageUploader.uploadStatusLabel(), ChatFormatting.YELLOW);
         } else if (this.wasSending) {
             this.wasSending = false;
-            this.setStatus("Fertig! Die Antwort des Servers kommt im Chat.", ChatFormatting.GREEN);
+            this.setStatus("Fertig – Antwort im Chat.", ChatFormatting.GREEN);
         }
         String offerError = ImageUploader.consumeOfferError();
         if (offerError != null) {
             this.wasSending = false;
-            this.setStatus("Fehler: " + offerError, ChatFormatting.RED);
+            this.setStatus(offerError, ChatFormatting.RED);
         }
     }
 
@@ -303,7 +303,10 @@ public class ImageUploadScreen extends Screen {
         if (name.equalsIgnoreCase("all")) {
             return "„all“ ist reserviert.";
         }
-        return "Erlaubt: Buchstaben, Zahlen, . _ - und Leerzeichen (max. 32).";
+        if (name.equals(".") || name.equals("..")) {
+            return "„" + name + "“ ist ungültig.";
+        }
+        return "Nur A–Z, 0–9, . _ - und Leerzeichen.";
     }
 
     private void applyDerivedName(File file) {
@@ -322,12 +325,12 @@ public class ImageUploadScreen extends Screen {
     private void resetNameFromFile() {
         File source = this.effectiveSourceFile();
         if (source == null) {
-            this.setStatus("Fehler: Wähle zuerst eine Datei aus der Liste oder gib einen Pfad ein.", ChatFormatting.RED);
+            this.setStatus("Datei wählen oder Pfad eingeben.", ChatFormatting.RED);
             return;
         }
         this.nameTouched = false;
         this.applyDerivedName(source);
-        this.setStatus("Name aus dem Dateinamen übernommen.", ChatFormatting.GREEN);
+        this.setStatus("Name übernommen.", ChatFormatting.GREEN);
     }
 
     /** The file "Weiter" would use right now: typed path wins over the list. */
@@ -352,9 +355,9 @@ public class ImageUploadScreen extends Screen {
             String meta = info != null && info.width() > 0
                     ? " · " + info.width() + "×" + info.height() + " · " + ImageUploader.formatBytes(info.bytes())
                     : " · " + ImageUploader.formatBytes(selectedFile.length());
-            text = "Ausgewählt: " + selectedFile.getName() + meta;
+            text = selectedFile.getName() + meta;
         } else {
-            text = "Keine Datei gewählt – Eintrag anklicken oder Pfad eingeben.";
+            text = "Datei wählen oder Pfad eingeben.";
         }
         if (!text.equals(this.lastSelectedText)) {
             this.lastSelectedText = text;
@@ -478,11 +481,11 @@ public class ImageUploadScreen extends Screen {
         }
         if (!this.folder.isDirectory()) {
             this.emptyLabel.setMessage(Component.literal(
-                    "Ordner fehlt – Pfad direkt eingeben oder einen anderen Ordner wählen."));
+                    "Ordner fehlt. Pfad eingeben oder anderen Ordner wählen."));
             this.emptyLabel.visible = true;
         } else if (files.isEmpty()) {
             this.emptyLabel.setMessage(Component.literal(
-                    "Keine Bilder hier – Bilder in den Ordner kopieren oder Pfad eingeben."));
+                    "Keine Bilder. Dateien kopieren oder Pfad eingeben."));
             this.emptyLabel.visible = true;
         } else {
             this.emptyLabel.visible = false;
@@ -509,14 +512,14 @@ public class ImageUploadScreen extends Screen {
         }
         File source = this.effectiveSourceFile();
         if (source == null) {
-            this.setStatus("Fehler: Wähle zuerst eine Datei aus der Liste oder gib einen Pfad ein.", ChatFormatting.RED);
+            this.setStatus("Datei wählen oder Pfad eingeben.", ChatFormatting.RED);
             return;
         }
 
         String name = this.nameField.getValue().trim();
         String problem = nameProblem(name);
         if (problem != null) {
-            this.setStatus("Fehler: Ungültiger Name – " + problem, ChatFormatting.RED);
+            this.setStatus("Ungültiger Name: " + problem, ChatFormatting.RED);
             return;
         }
         String effectiveName;
@@ -524,7 +527,7 @@ public class ImageUploadScreen extends Screen {
             ImageUploader.validateSource(source);
             effectiveName = ImageUploader.resolveName(source, name.isEmpty() ? null : name);
         } catch (Exception e) {
-            this.setStatus("Fehler: " + e.getMessage(), ChatFormatting.RED);
+            this.setStatus(e.getMessage(), ChatFormatting.RED);
             return;
         }
 
@@ -547,13 +550,13 @@ public class ImageUploadScreen extends Screen {
                     this.minecraft.gui.setScreen(crop);
                 }
             } else {
-                this.setStatus("Fehler: " + (error != null && !error.isBlank() ? error : "Der Name ist bereits vergeben oder ungültig."),
+                this.setStatus(error != null && !error.isBlank() ? error : "Name vergeben oder ungültig.",
                         ChatFormatting.RED);
             }
         });
         if (!started) {
             this.checkingName = false;
-            this.setStatus("Fehler: Der Name konnte nicht geprüft werden (keine Verbindung?).", ChatFormatting.RED);
+            this.setStatus("Namensprüfung fehlgeschlagen (keine Verbindung).", ChatFormatting.RED);
         } else {
             this.setStatus("Prüfe Namen …", ChatFormatting.YELLOW);
         }

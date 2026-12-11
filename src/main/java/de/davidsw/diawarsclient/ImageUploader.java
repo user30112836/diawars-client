@@ -427,7 +427,7 @@ public final class ImageUploader {
 
         BufferedImage image = ImageIO.read(file);
         if (image == null) {
-            throw new IOException("Datei ist kein lesbares Bild (PNG/JPG/GIF/BMP erwartet).");
+            throw new IOException("Kein lesbares Bild (PNG/JPG/GIF/BMP).");
         }
         if (crop != null) {
             image = applyCrop(image, crop);
@@ -455,11 +455,11 @@ public final class ImageUploader {
      */
     public static List<PreparedUpload> prepareSplit(File file, String baseName, CropArea whole, int rows, int cols) throws IOException {
         if (rows < 1 || cols < 1 || rows > MAX_GRID || cols > MAX_GRID || (rows == 1 && cols == 1)) {
-            throw new IllegalArgumentException("Ungültige Aufteilung (1×1 ist kein Split).");
+            throw new IllegalArgumentException("1×1 ist keine Aufteilung.");
         }
         String base = sanitize(baseName);
         if (base == null) {
-            throw new IllegalArgumentException("Ungültiger Name! Erlaubt: Buchstaben, Zahlen, . _ - und Leerzeichen (max. 32 Zeichen, nicht \"all\").");
+            throw new IllegalArgumentException("Ungültiger Name: A–Z, 0–9, . _ - und Leerzeichen, max. 32, nicht „all“.");
         }
         if (whole == null || whole.width() < 1 || whole.height() < 1
                 || whole.width() % cols != 0 || whole.height() % rows != 0
@@ -471,7 +471,7 @@ public final class ImageUploader {
 
         BufferedImage image = ImageIO.read(file);
         if (image == null) {
-            throw new IOException("Datei ist kein lesbares Bild (PNG/JPG/GIF/BMP erwartet).");
+            throw new IOException("Kein lesbares Bild (PNG/JPG/GIF/BMP).");
         }
         image = applyCrop(image, whole);
 
@@ -528,7 +528,7 @@ public final class ImageUploader {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         if (!ImageIO.write(fitted, "png", out)) {
-            throw new IOException("Bild konnte nicht kodiert werden.");
+            throw new IOException("Kodieren fehlgeschlagen.");
         }
         byte[] png = out.toByteArray();
         String base64 = Base64.getEncoder().encodeToString(png);
@@ -557,11 +557,11 @@ public final class ImageUploader {
      */
     public static synchronized boolean requestUpload(PreparedUpload upload) {
         if (waitingForAccept || hasQueued()) {
-            offerError = "Bereits ein Upload aktiv, bitte warten.";
+            offerError = "Upload läuft bereits.";
             return false;
         }
         if (offerSender == null) {
-            offerError = "Keine Serververbindung für den Upload.";
+            offerError = "Keine Verbindung zum Server.";
             return false;
         }
         JsonObject offer = new JsonObject();
@@ -573,7 +573,7 @@ public final class ImageUploader {
             offer.addProperty("report", upload.report());
         }
         if (!offerSender.sendOffer(GSON.toJson(offer))) {
-            offerError = "Der Upload konnte nicht gestartet werden (keine Verbindung?).";
+            offerError = "Upload nicht gestartet (keine Verbindung).";
             return false;
         }
         pendingUpload = upload;
@@ -611,7 +611,7 @@ public final class ImageUploader {
             enqueue(pending.chunks());
         } else {
             String error = root.has("error") && root.get("error").isJsonPrimitive()
-                    ? root.get("error").getAsString() : "Der Server hat den Upload abgelehnt.";
+                    ? root.get("error").getAsString() : "Server lehnte den Upload ab.";
             // Server messages use MiniMessage tags; chat/screen shows plain text.
             recordError(pending, error.replaceAll("<[^>]*>", ""));
             // A rejected segment cancels the rest of a split upload.
@@ -625,7 +625,7 @@ public final class ImageUploader {
             PreparedUpload pending = pendingUpload;
             pendingUpload = null;
             waitingForAccept = false;
-            recordError(pending, "Der Server antwortet nicht auf den Upload.");
+            recordError(pending, "Keine Antwort vom Server (Upload).");
             // A segment that never gets accepted cancels the rest of a split.
             abortSplit();
         }
@@ -691,7 +691,7 @@ public final class ImageUploader {
             return "Bild wird vorbereitet …";
         }
         if (checkingNames) {
-            return "Aufteilung wird geprüft …";
+            return "Namen werden geprüft …";
         }
         int segments = batch != null ? batch.size() : 0;
         String suffix = segments > 0
@@ -702,9 +702,9 @@ public final class ImageUploader {
         double progress = uploadProgress();
         if (progress >= 0.0) {
             int percent = Math.max(0, Math.min(100, (int) Math.round(progress * 100.0)));
-            return "Sende" + suffix + ": " + percent + "%";
+            return "Senden" + suffix + ": " + percent + "%";
         }
-        return "Sende" + suffix + " …";
+        return "Senden" + suffix + " …";
     }
 
     /**
@@ -865,7 +865,7 @@ public final class ImageUploader {
         preparing = false;
         if (segments == null || segments.isEmpty()) {
             splitRequest = null;
-            failBatch("Die Aufteilung konnte nicht erstellt werden.");
+            failBatch("Aufteilung fehlgeschlagen.");
             return;
         }
         batch = segments;
@@ -881,7 +881,7 @@ public final class ImageUploader {
      */
     public static boolean requestUploadAsync(File file, String wantedName, CropArea crop) {
         if (uploadBusy()) {
-            offerError = "Bereits ein Upload aktiv, bitte warten.";
+            offerError = "Upload läuft bereits.";
             return false;
         }
         long epoch = beginPrepare();
@@ -895,7 +895,7 @@ public final class ImageUploader {
                     preparingDone();
                     if (!requestUpload(upload)) {
                         String error = consumeOfferError();
-                        recordError(upload, error != null ? error : "Der Upload konnte nicht gestartet werden.");
+                        recordError(upload, error != null ? error : "Upload nicht gestartet.");
                     }
                 });
             } catch (Exception | OutOfMemoryError e) {
@@ -918,11 +918,11 @@ public final class ImageUploader {
     public static synchronized boolean requestSplitUploadAsync(File file, String baseName, CropArea crop,
             int rows, int cols) {
         if (uploadBusy()) {
-            offerError = "Bereits ein Upload aktiv, bitte warten.";
+            offerError = "Upload läuft bereits.";
             return false;
         }
         if (checkSender == null) {
-            offerError = "Keine Serververbindung für den Upload.";
+            offerError = "Keine Verbindung zum Server.";
             return false;
         }
         com.google.gson.JsonArray names = new com.google.gson.JsonArray();
@@ -935,7 +935,7 @@ public final class ImageUploader {
         json.addProperty("rows", rows);
         json.addProperty("cols", cols);
         if (!checkSender.sendCheck(GSON.toJson(json))) {
-            offerError = "Der Upload konnte nicht gestartet werden (keine Verbindung?).";
+            offerError = "Upload nicht gestartet (keine Verbindung).";
             return false;
         }
         splitRequest = new SplitRequest(file, baseName, crop, rows, cols);
@@ -998,11 +998,11 @@ public final class ImageUploader {
                         && root.get("ok").getAsBoolean();
                 if (!ok) {
                     error = root != null && root.has("error") && root.get("error").isJsonPrimitive()
-                            ? root.get("error").getAsString() : "Der Server hat den Namen abgelehnt.";
+                            ? root.get("error").getAsString() : "Server lehnte den Namen ab.";
                 }
             } catch (Exception e) {
                 ok = false;
-                error = "Der Server hat den Namen abgelehnt.";
+                error = "Server lehnte den Namen ab.";
             }
             // Server messages use MiniMessage tags; chat/screen shows plain text.
             callback.onNameCheckResult(ok, error == null ? null : error.replaceAll("<[^>]*>", ""));
@@ -1017,7 +1017,7 @@ public final class ImageUploader {
             if (ok) {
                 SplitRequest request = splitRequest;
                 if (request == null) {
-                    failBatch("Die Aufteilung ist nicht mehr aktuell.");
+                    failBatch("Aufteilung veraltet.");
                     return;
                 }
                 long epoch = beginPrepare();
@@ -1028,15 +1028,15 @@ public final class ImageUploader {
                         completeSplitPrepare(epoch, segments);
                     } catch (Exception | OutOfMemoryError e) {
                         prepareFailed(epoch, e.getMessage() != null
-                                ? e.getMessage() : "Die Aufteilung konnte nicht erstellt werden.");
+                                ? e.getMessage() : "Aufteilung fehlgeschlagen.");
                     }
                 });
                 return;
             }
             error = root != null && root.has("error") && root.get("error").isJsonPrimitive()
-                    ? root.get("error").getAsString() : "Der Server hat die Aufteilung abgelehnt.";
+                    ? root.get("error").getAsString() : "Server lehnte die Aufteilung ab.";
         } catch (Exception e) {
-            error = "Der Server hat die Aufteilung abgelehnt.";
+            error = "Server lehnte die Aufteilung ab.";
         }
         // Server messages use MiniMessage tags; chat/screen shows plain text.
         failBatch(error.replaceAll("<[^>]*>", ""));
@@ -1053,7 +1053,7 @@ public final class ImageUploader {
             if (System.currentTimeMillis() - checkSentAt > CHECK_TIMEOUT_MILLIS) {
                 clearBatch();
                 splitRequest = null;
-                failBatch("Der Server antwortet nicht (Namenprüfung).");
+                failBatch("Keine Antwort vom Server (Namensprüfung).");
             }
             return;
         }
@@ -1125,7 +1125,7 @@ public final class ImageUploader {
             throw new IOException("Datei nicht gefunden: " + (file == null ? "?" : file.getPath()));
         }
         if (file.length() > MAX_SOURCE_BYTES) {
-            throw new IOException("Datei ist zu groß (max. 16 MB).");
+            throw new IOException("Datei zu groß (max. 16 MB).");
         }
     }
 
@@ -1133,7 +1133,7 @@ public final class ImageUploader {
     public static String resolveName(File file, String wantedName) {
         String name = wantedName == null || wantedName.isBlank() ? deriveName(file) : sanitize(wantedName);
         if (name == null) {
-            throw new IllegalArgumentException("Ungültiger Name! Erlaubt: Buchstaben, Zahlen, . _ - und Leerzeichen (max. 32 Zeichen, nicht \"all\").");
+            throw new IllegalArgumentException("Ungültiger Name: A–Z, 0–9, . _ - und Leerzeichen, max. 32, nicht „all“.");
         }
         return name;
     }
@@ -1164,7 +1164,7 @@ public final class ImageUploader {
         }
         while (pngSize(current) > MAX_UPLOAD_BYTES) {
             if (Math.min(current.getWidth(), current.getHeight()) <= MAP_SIZE) {
-                throw new IOException("Bild ist zu groß (max. 64 MB nach Verkleinerung).");
+                throw new IOException("Bild zu groß (max. 64 MB).");
             }
             current = scale(current, 0.75);
         }
@@ -1189,7 +1189,7 @@ public final class ImageUploader {
     private static long pngSize(BufferedImage image) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         if (!ImageIO.write(image, "png", out)) {
-            throw new IOException("Bild konnte nicht kodiert werden.");
+            throw new IOException("Kodieren fehlgeschlagen.");
         }
         return out.size();
     }

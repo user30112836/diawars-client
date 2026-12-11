@@ -44,13 +44,13 @@ public final class ImageUploadOverlay {
         int accent;
         double progress;
         if (error != null) {
-            label = "Upload fehlgeschlagen: " + error;
+            label = "Fehler: " + error;
             accent = 0xFFFF5555;
             progress = -1.0;
         } else if (ImageUploader.uploadBusy()) {
             progress = ImageUploader.uploadProgress();
             accent = 0xFF62E05F;
-            label = "Bild-Upload: " + ImageUploader.uploadStatusLabel();
+            label = ImageUploader.uploadStatusLabel();
         } else {
             String finished = ImageUploader.finishedSince(now - FINISHED_VISIBLE_MILLIS);
             if (finished == null) {

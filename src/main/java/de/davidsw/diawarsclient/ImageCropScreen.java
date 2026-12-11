@@ -127,7 +127,7 @@ public class ImageCropScreen extends Screen {
     }
 
     public ImageCropScreen(File sourceFile, String uploadName, Screen menuParent) {
-        super(Component.literal("Bild zuschneiden · Schritt 2/2"));
+        super(Component.literal("Bild zuschneiden · 2/2"));
         this.sourceFile = sourceFile;
         this.uploadName = uploadName;
         this.menuParent = menuParent;
@@ -162,7 +162,7 @@ public class ImageCropScreen extends Screen {
         this.splitButton = Button.builder(Component.literal(splitToggleLabel()),
                 button -> this.onSplitToggle()).bounds(20, this.height - 60, split[0], 20).build();
         this.splitButton.setTooltip(Tooltip.create(Component.literal(
-                "Klick wechselt: Aus → 2×2 → 3×3 → Frei (eigene Zeilen/Spalten über die Schalter darunter)")));
+                "Aus → 2×2 → 3×3 → Frei")));
         this.addRenderableWidget(this.splitButton);
         this.rowsX = 20 + split[0] + split[3];
         this.colsX = this.rowsX + split[1] + split[3];
@@ -183,13 +183,13 @@ public class ImageCropScreen extends Screen {
                 button -> this.fitWholeImage())
                 .bounds(buttonX, buttonY, buttonWidth, 20).build();
         this.wholeImageButton.setTooltip(Tooltip.create(Component.literal(
-                "Gesamtes Bild übernehmen – Bereiche außerhalb des Bildes werden transparent aufgefüllt")));
+                "Ganzes Bild inkl. transparentem Rand")));
         this.addRenderableWidget(this.wholeImageButton);
         this.confirmButton = Button.builder(Component.literal("Hochladen"),
                 button -> this.onConfirm())
                 .bounds(buttonX + buttonWidth + gap, buttonY, bottom[1], 20).build();
         this.confirmButton.setTooltip(Tooltip.create(
-                Component.literal("Die Auswahl jetzt hochladen (Details siehe Zeile darüber)")));
+                Component.literal("Upload starten")));
         this.addRenderableWidget(this.confirmButton);
 
         // Back (upper-left) returns to the picker step; close (upper-right)
@@ -219,32 +219,26 @@ public class ImageCropScreen extends Screen {
         // centered pair (retry / new upload) next to the back-to-list button.
         int[] pair = UiFit.fit(new int[]{130, 110}, 8, Math.max(1, this.width - 20), 30, 4);
         int pairX = (this.width - (pair[0] + pair[1] + pair[2])) / 2;
-        this.backToMenuButton = Button.builder(Component.literal("Zurück zur Bildliste"),
+        this.backToMenuButton = Button.builder(Component.literal("Zur Bildliste"),
                 button -> this.openParentMenu())
                 .bounds(pairX, buttonY, pair[0], 20).build();
-        this.backToMenuButton.setTooltip(Tooltip.create(
-                Component.literal("Zurück zur Bildergalerie")));
         this.backToMenuButton.visible = false;
         this.addRenderableWidget(this.backToMenuButton);
         this.newUploadButton = Button.builder(Component.literal("Weiteres Bild"),
                 button -> this.openNewUpload())
                 .bounds(pairX + pair[0] + pair[2], buttonY, pair[1], 20).build();
-        this.newUploadButton.setTooltip(Tooltip.create(
-                Component.literal("Ein weiteres Bild hochladen (Dateiauswahl)")));
         this.newUploadButton.visible = false;
         this.addRenderableWidget(this.newUploadButton);
         this.retryButton = Button.builder(Component.literal("Erneut versuchen"),
                 button -> this.onRetry())
                 .bounds(pairX + pair[0] + pair[2], buttonY, pair[1], 20).build();
         this.retryButton.setTooltip(Tooltip.create(
-                Component.literal("Upload mit derselben Auswahl erneut starten")));
+                Component.literal("Gleiche Auswahl erneut senden")));
         this.retryButton.visible = false;
         this.addRenderableWidget(this.retryButton);
         this.cancelButton = Button.builder(Component.literal("Abbrechen"),
                 button -> this.onCancelUpload())
                 .bounds(pairX, buttonY, pair[0], 20).build();
-        this.cancelButton.setTooltip(Tooltip.create(
-                Component.literal("Laufenden Upload abbrechen (bereits gesendete Teile bleiben unvollständig)")));
         this.cancelButton.visible = false;
         this.addRenderableWidget(this.cancelButton);
     }
@@ -543,7 +537,7 @@ public class ImageCropScreen extends Screen {
                 try {
                     BufferedImage decoded = ImageIO.read(file);
                     if (decoded == null || decoded.getWidth() < 1 || decoded.getHeight() < 1) {
-                        error = "Datei ist kein lesbares Bild (PNG/JPG/GIF/BMP erwartet).";
+                        error = "Kein lesbares Bild (PNG/JPG/GIF/BMP).";
                     } else {
                         // Normalize to RGB first (same as the upload path):
                         // exotic color models (e.g. CMYK) and transparency
@@ -558,17 +552,17 @@ public class ImageCropScreen extends Screen {
                         }
                         ByteArrayOutputStream png = new ByteArrayOutputStream();
                         if (!ImageIO.write(rgb, "png", png)) {
-                            throw new IOException("encode failed");
+                            throw new IOException("Kodieren fehlgeschlagen.");
                         }
                         image = NativeImage.read(new ByteArrayInputStream(png.toByteArray()));
                         if (image.getWidth() < 1 || image.getHeight() < 1) {
                             image.close();
                             image = null;
-                            error = "Datei ist kein lesbares Bild (PNG/JPG/GIF/BMP erwartet).";
+                            error = "Kein lesbares Bild (PNG/JPG/GIF/BMP).";
                         }
                     }
                 } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                    error = "Vorschau konnte nicht erstellt werden (Bild zu groß?).";
+                    error = "Vorschau fehlgeschlagen – evtl. zu groß.";
                 }
             }
             final NativeImage loaded = image;
@@ -587,7 +581,7 @@ public class ImageCropScreen extends Screen {
             return;
         }
         if (image == null) {
-            this.loadError = error != null ? error : "Vorschau konnte nicht erstellt werden.";
+            this.loadError = error != null ? error : "Vorschau fehlgeschlagen.";
             return;
         }
         this.imageWidth = image.getWidth();
@@ -679,15 +673,12 @@ public class ImageCropScreen extends Screen {
     private String currentInfoText() {
         if (this.splitUploads) {
             int count = this.gridRows * this.gridCols;
-            String text = this.gridRows + "×" + this.gridCols
-                    + " Aufteilung → " + count + " Bilder "
-                    + ImageUploader.segmentName(this.uploadName, 1) + " … "
-                    + ImageUploader.segmentName(this.uploadName, count)
-                    + " · Zelle " + this.cellSize + "×" + this.cellSize;
+            String text = this.gridRows + "×" + this.gridCols + " → " + count
+                    + " Bilder · Zelle " + this.cellSize + "×" + this.cellSize;
             if (this.slotLimit > 0 && this.slotCount >= 0) {
                 int free = this.slotLimit - this.slotCount;
                 if (count > free) {
-                    text += " · nicht genug Plätze frei (noch " + free + ")";
+                    text += " · Plätze fehlen (" + free + " frei)";
                 } else if (free - count <= 2) {
                     text += " · noch " + free + " Plätze frei";
                 }
@@ -762,10 +753,10 @@ public class ImageCropScreen extends Screen {
 
     private String progressLabel() {
         if (this.uploadError != null) {
-            return "Fehler: " + this.uploadError;
+            return this.uploadError;
         }
         if (this.uploadDone) {
-            return "Fertig! Upload abgeschlossen.";
+            return "Fertig.";
         }
         return ImageUploader.uploadStatusLabel();
     }
@@ -806,7 +797,7 @@ public class ImageCropScreen extends Screen {
     /** Retry after a failed upload with the unchanged selection. */
     private void onRetry() {
         if (ImageUploader.uploadBusy()) {
-            this.showConfirmError("Ein Upload läuft noch, bitte warten.");
+            this.showConfirmError("Upload läuft noch.");
             return;
         }
         this.uploadActive = false;
@@ -826,7 +817,7 @@ public class ImageCropScreen extends Screen {
         // Keep the note in the measurements line until the selection changes:
         // tick() only overwrites it when the measurements text differs.
         this.lastInfo = this.currentInfoText();
-        this.infoLine.setMessage(this.clippedText("Upload abgebrochen – Auswahl unverändert.")
+        this.infoLine.setMessage(this.clippedText("Abgebrochen.")
                 .withStyle(ChatFormatting.YELLOW));
     }
 
@@ -1282,24 +1273,24 @@ public class ImageCropScreen extends Screen {
         if (this.rowsMinusButton == null) {
             this.rowsMinusButton = Button.builder(Component.literal("−"),
                     button -> this.onShapeDelta(true, -1)).build();
-            this.rowsMinusButton.setTooltip(Tooltip.create(Component.literal("Eine Zeile weniger (1–5, Alt+↑/↓)")));
+            this.rowsMinusButton.setTooltip(Tooltip.create(Component.literal("Weniger Zeilen (Alt+↑)")));
             this.rowsValueButton = Button.builder(Component.literal(rowsValueLabel()),
                     button -> {
                     }).build();
             this.rowsValueButton.active = false;
             this.rowsPlusButton = Button.builder(Component.literal("+"),
                     button -> this.onShapeDelta(true, 1)).build();
-            this.rowsPlusButton.setTooltip(Tooltip.create(Component.literal("Eine Zeile mehr (1–5, Alt+↑/↓)")));
+            this.rowsPlusButton.setTooltip(Tooltip.create(Component.literal("Mehr Zeilen (Alt+↓)")));
             this.colsMinusButton = Button.builder(Component.literal("−"),
                     button -> this.onShapeDelta(false, -1)).build();
-            this.colsMinusButton.setTooltip(Tooltip.create(Component.literal("Eine Spalte weniger (1–5, Alt+←/→)")));
+            this.colsMinusButton.setTooltip(Tooltip.create(Component.literal("Weniger Spalten (Alt+←)")));
             this.colsValueButton = Button.builder(Component.literal(colsValueLabel()),
                     button -> {
                     }).build();
             this.colsValueButton.active = false;
             this.colsPlusButton = Button.builder(Component.literal("+"),
                     button -> this.onShapeDelta(false, 1)).build();
-            this.colsPlusButton.setTooltip(Tooltip.create(Component.literal("Eine Spalte mehr (1–5, Alt+←/→)")));
+            this.colsPlusButton.setTooltip(Tooltip.create(Component.literal("Mehr Spalten (Alt+→)")));
         }
         int y = this.height - 60;
         int[] sub = UiFit.fit(new int[]{26, 80, 26}, 4, Math.max(1, this.stepperWidth), 18, 2);
@@ -1452,7 +1443,7 @@ public class ImageCropScreen extends Screen {
 
     private void showConfirmError(String message) {
         this.lastInfo = "";
-        this.infoLine.setMessage(this.clippedText("Fehler: " + (message != null ? message : "unbekannt"))
+        this.infoLine.setMessage(this.clippedText(message != null ? message : "Unbekannter Fehler.")
                 .withStyle(ChatFormatting.RED));
     }
 
