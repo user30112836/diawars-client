@@ -102,10 +102,7 @@ public class ImageCropScreen extends Screen {
     private double grabDY;
 
     private Button confirmButton;
-    private Button backToCropButton;
     private Button wholeImageButton;
-    private Button minusButton;
-    private Button plusButton;
     private Button splitButton;
     private Button rowsMinusButton;
     private Button rowsValueButton;
@@ -152,7 +149,7 @@ public class ImageCropScreen extends Screen {
         // Scale the two button rows down on narrow GUI widths (see UiFit):
         // 4:3/5:4 screens or large GUI scale make the GUI much narrower than
         // the 16:9 layout the fixed rows were designed for.
-        int[] bottom = UiFit.fit(new int[]{44, 44, 110, 110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
+        int[] bottom = UiFit.fit(new int[]{110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
         int[] split = UiFit.fit(new int[]{118, 132, 132}, 6, Math.max(1, this.width - 20), 40, 4);
 
         this.infoLine = new StringWidget(20, this.height - 92, this.width - 40, 12,
@@ -162,7 +159,7 @@ public class ImageCropScreen extends Screen {
                 Component.literal(this.lastDetail), this.font);
         this.addRenderableWidget(this.detailLine);
         this.addRenderableWidget(new StringWidget(20, this.height - 68, this.width - 40, 12,
-                this.clippedText("Ziehen: verschieben · Ecken ziehen / Mausrad / − / +: Größe · Pfeiltasten: fein verschieben"),
+                this.clippedText("Ziehen: verschieben · Ecken ziehen / Mausrad: Größe · Pfeiltasten: fein verschieben"),
                 this.font));
 
         this.splitButton = Button.builder(Component.literal(splitToggleLabel()),
@@ -177,35 +174,23 @@ public class ImageCropScreen extends Screen {
             this.addShapeButtons();
         }
 
-        int smallWidth = bottom[0];
-        int buttonWidth = bottom[2];
-        int gap = bottom[5];
-        int rowWidth = bottom[0] + bottom[1] + bottom[2] + bottom[3] + bottom[4] + gap * 4;
+        // Bottom row: just "Ganzes Bild" + "Hochladen", centred as a pair.
+        // Resizing is done by dragging corners / mouse wheel / −/+ keys, and
+        // back navigation is the top-left back icon (plus ESC).
+        int buttonWidth = bottom[0];
+        int gap = bottom[2];
+        int rowWidth = bottom[0] + bottom[1] + gap;
         int buttonX = (this.width - rowWidth) / 2;
         int buttonY = this.height - 30;
-        this.minusButton = Button.builder(Component.literal("−"),
-                button -> this.resizeBy(-1)).bounds(buttonX, buttonY, smallWidth, 20).build();
-        this.minusButton.setTooltip(Tooltip.create(Component.literal("Auswahl kleiner (auch Mausrad)")));
-        this.addRenderableWidget(this.minusButton);
-        this.plusButton = Button.builder(Component.literal("+"),
-                button -> this.resizeBy(1)).bounds(buttonX + smallWidth + gap, buttonY, bottom[1], 20).build();
-        this.plusButton.setTooltip(Tooltip.create(Component.literal("Auswahl größer (auch Mausrad)")));
-        this.addRenderableWidget(this.plusButton);
         this.wholeImageButton = Button.builder(Component.literal("Ganzes Bild"),
                 button -> this.fitWholeImage())
-                .bounds(buttonX + (smallWidth + gap) * 2, buttonY, buttonWidth, 20).build();
+                .bounds(buttonX, buttonY, buttonWidth, 20).build();
         this.wholeImageButton.setTooltip(Tooltip.create(Component.literal(
                 "Gesamtes Bild übernehmen – Bereiche außerhalb des Bildes werden transparent aufgefüllt")));
         this.addRenderableWidget(this.wholeImageButton);
-        this.backToCropButton = Button.builder(Component.literal("Zurück"),
-                button -> this.backToUpload())
-                .bounds(buttonX + (smallWidth + gap) * 2 + buttonWidth + gap, buttonY, bottom[3], 20).build();
-        this.backToCropButton.setTooltip(Tooltip.create(
-                Component.literal("Zurück zur Dateiauswahl (Ordner, Pfad und Name bleiben erhalten)")));
-        this.addRenderableWidget(this.backToCropButton);
         this.confirmButton = Button.builder(Component.literal("Hochladen"),
                 button -> this.onConfirm())
-                .bounds(buttonX + (smallWidth + gap) * 2 + (buttonWidth + gap) * 2, buttonY, bottom[4], 20).build();
+                .bounds(buttonX + buttonWidth + gap, buttonY, bottom[1], 20).build();
         this.confirmButton.setTooltip(Tooltip.create(
                 Component.literal("Die Auswahl jetzt hochladen (Details siehe Zeile darüber)")));
         this.addRenderableWidget(this.confirmButton);
@@ -472,29 +457,19 @@ public class ImageCropScreen extends Screen {
         if (this.uploadActive) {
             this.confirmButton.active = false;
             this.confirmButton.visible = false;
-            this.minusButton.active = false;
-            this.plusButton.active = false;
             if (this.splitButton != null) this.splitButton.active = false;
             this.setSteppersActive(false);
-            if (this.minusButton != null) this.minusButton.visible = false;
-            if (this.plusButton != null) this.plusButton.visible = false;
             if (this.wholeImageButton != null) this.wholeImageButton.visible = false;
-            if (this.backToCropButton != null) this.backToCropButton.visible = false;
             tickUpload();
             return;
         }
-        if (this.minusButton != null) this.minusButton.visible = true;
-        if (this.plusButton != null) this.plusButton.visible = true;
         if (this.wholeImageButton != null) this.wholeImageButton.visible = true;
-        if (this.backToCropButton != null) this.backToCropButton.visible = true;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = false;
         if (this.newUploadButton != null) this.newUploadButton.visible = false;
         if (this.retryButton != null) this.retryButton.visible = false;
         if (this.cancelButton != null) this.cancelButton.visible = false;
         this.confirmButton.visible = true;
         this.confirmButton.active = ready && !this.uploadActive;
-        this.minusButton.active = ready;
-        this.plusButton.active = ready;
         if (this.splitButton != null) {
             this.splitButton.active = ready;
         }
