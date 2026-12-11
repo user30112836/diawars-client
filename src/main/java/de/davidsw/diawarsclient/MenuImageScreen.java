@@ -126,6 +126,11 @@ public class MenuImageScreen extends MenuBaseScreen {
                     MenuCache.action(o);
                 });
         uploadButton.active = uploadAllowed;
+        if (!uploadAllowed) {
+            uploadButton.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                    Component.literal("Bilderlimit erreicht (" + uploadCount + "/" + uploadLimit
+                            + ") – erst ein Bild löschen oder das Limit erhöhen lassen")));
+        }
         this.addRenderableWidget(uploadButton);
 
         record Parsed(String label, String file, int mapId, boolean group, String[][] parts, int patternRows, int patternCols) {}

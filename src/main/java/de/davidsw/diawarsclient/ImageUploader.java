@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -64,7 +66,7 @@ public final class ImageUploader {
     private static final Deque<String> QUEUE = new ArrayDeque<>();
 
     /** Max side length of one grid cell: keeps 25-cell encodings fast. */
-    private static final int SPLIT_MAX_CELL = 2048;
+    public static final int SPLIT_MAX_CELL = 2048;
 
     /** How long a name check may go unanswered before the split fails. */
     private static final long CHECK_TIMEOUT_MILLIS = 15_000;
@@ -88,6 +90,12 @@ public final class ImageUploader {
     private static volatile String overlayError;
     /** When the overlay error was recorded (see {@link #overlayErrorSince}). */
     private static volatile long overlayErrorAt;
+    /** File name of the most recently offered upload (for finish labels). */
+    private static volatile String lastUploadName;
+    /** Label of the last finished upload for the HUD overlay, or null. */
+    private static volatile String finishedLabel;
+    /** When the last upload finished (see {@link #finishedSince}). */
+    private static volatile long finishedAt;
 
     /** Loader-specific sender for {@code diawars:image_check} documents. */
     public interface CheckSender {
@@ -569,6 +577,7 @@ public final class ImageUploader {
             return false;
         }
         pendingUpload = upload;
+        lastUploadName = upload.fileName();
         offerSentAt = System.currentTimeMillis();
         waitingForAccept = true;
         pendingChunkTotal = upload.chunks().size();
@@ -658,6 +667,114 @@ public final class ImageUploader {
     public static String overlayErrorSince(long sinceMillis) {
         String error = overlayError;
         return error != null && overlayErrorAt >= sinceMillis ? error : null;
+    }
+
+    /** Records a finished (fully sent) upload for the HUD overlay. */
+    private static synchronized void recordFinished(String label) {
+        finishedLabel = label;
+        finishedAt = System.currentTimeMillis();
+    }
+
+    /** Label of the last finished upload, if it finished at/after {@code sinceMillis}. */
+    public static String finishedSince(long sinceMillis) {
+        String label = finishedLabel;
+        return label != null && finishedAt >= sinceMillis ? label : null;
+    }
+
+    /**
+     * The one progress label shared by the picker status, the crop dialog
+     * and the HUD overlay, so the three never drift apart. Only meaningful
+     * while {@link #uploadBusy()} (or preparing/checking) is true.
+     */
+    public static synchronized String uploadStatusLabel() {
+        if (preparing) {
+            return "Bild wird vorbereitet …";
+        }
+        if (checkingNames) {
+            return "Aufteilung wird geprüft …";
+        }
+        int segments = batch != null ? batch.size() : 0;
+        String suffix = segments > 0
+                ? " (Teil " + Math.max(1, batchNext) + "/" + segments + ")" : "";
+        if (waitingForAccept) {
+            return "Warte auf Server" + suffix + " …";
+        }
+        double progress = uploadProgress();
+        if (progress >= 0.0) {
+            int percent = Math.max(0, Math.min(100, (int) Math.round(progress * 100.0)));
+            return "Sende" + suffix + ": " + percent + "%";
+        }
+        return "Sende" + suffix + " …";
+    }
+
+    /**
+     * Cancels the running upload at any phase (name check, prepare, offer,
+     * chunk sending, split batch). Stale prepare results are dropped via
+     * the epoch bump in {@link #clearQueue()}; an offer already sent simply
+     * never receives chunks, exactly like a disconnect mid-upload.
+     */
+    public static synchronized void cancelUpload() {
+        clearQueue();
+        offerError = null;
+        overlayError = null;
+    }
+
+    /** Header-only image facts (dimensions/format/size) for picker/crop UI. */
+    public record ImageInfo(int width, int height, String format, long bytes) {
+    }
+
+    /**
+     * Reads image width/height/format from the file header without decoding
+     * pixels. Returns a bytes-only record (0 dimensions) when unreadable.
+     */
+    public static ImageInfo probeImage(File file) {
+        if (file == null) {
+            return new ImageInfo(0, 0, null, 0L);
+        }
+        long bytes = file.length();
+        try {
+            ImageInputStream input = ImageIO.createImageInputStream(file);
+            if (input == null) {
+                return new ImageInfo(0, 0, null, bytes);
+            }
+            try {
+                java.util.Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+                if (readers.hasNext()) {
+                    ImageReader reader = readers.next();
+                    try {
+                        reader.setInput(input, true, true);
+                        return new ImageInfo(reader.getWidth(0), reader.getHeight(0),
+                                reader.getFormatName(), bytes);
+                    } finally {
+                        reader.dispose();
+                    }
+                }
+            } finally {
+                input.close();
+            }
+        } catch (Exception | OutOfMemoryError ignored) {
+            // fall through to the bytes-only record below
+        }
+        return new ImageInfo(0, 0, null, bytes);
+    }
+
+    /** Formats a byte count for status/list lines (German decimal comma). */
+    public static String formatBytes(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        double value = bytes;
+        String unit = "KB";
+        value /= 1024.0;
+        if (value >= 1024.0) {
+            value /= 1024.0;
+            unit = "MB";
+        }
+        String text = String.format(Locale.GERMANY, "%.1f", value);
+        if (text.endsWith(",0")) {
+            text = text.substring(0, text.length() - 2);
+        }
+        return text + " " + unit;
     }
 
     /** Returns and clears the last offer error, or null. */
@@ -944,7 +1061,9 @@ public final class ImageUploader {
             return;
         }
         if (batchNext >= batch.size()) {
+            String label = batch.get(batch.size() - 1).fileName() + " hochgeladen ✓";
             clearBatch();
+            recordFinished(label);
             return;
         }
         if (requestUpload(batch.get(batchNext))) {
@@ -978,7 +1097,13 @@ public final class ImageUploader {
     }
 
     public static synchronized String poll() {
-        return QUEUE.poll();
+        String chunk = QUEUE.poll();
+        if (chunk != null && QUEUE.isEmpty() && batch == null && !waitingForAccept
+                && pendingUpload == null && !preparing && !checkingNames && pendingChunkTotal > 0) {
+            pendingChunkTotal = 0;
+            recordFinished((lastUploadName != null ? lastUploadName : "Bild") + " hochgeladen ✓");
+        }
+        return chunk;
     }
 
     public static synchronized void clearQueue() {

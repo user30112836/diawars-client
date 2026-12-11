@@ -19,8 +19,10 @@ public final class ImageUploadOverlay {
     private static final int PADDING = 4;
     /** How long an upload error stays in the overlay (milliseconds). */
     private static final long ERROR_VISIBLE_MILLIS = 6_000;
+    /** How long the success note stays in the overlay (milliseconds). */
+    private static final long FINISHED_VISIBLE_MILLIS = 4_000;
     /** Maximum label width before it is truncated with an ellipsis. */
-    private static final int MAX_LABEL_WIDTH = 160;
+    private static final int MAX_LABEL_WIDTH = 220;
 
     private ImageUploadOverlay() {
     }
@@ -45,29 +47,18 @@ public final class ImageUploadOverlay {
             label = "Upload fehlgeschlagen: " + error;
             accent = 0xFFFF5555;
             progress = -1.0;
-        } else {
-            boolean preparing = ImageUploader.isPreparing();
+        } else if (ImageUploader.uploadBusy()) {
             progress = ImageUploader.uploadProgress();
-            boolean waiting = ImageUploader.isWaitingForAccept() || ImageUploader.isCheckingNames();
-            if (progress < 0.0 && !preparing && !waiting) {
+            accent = 0xFF62E05F;
+            label = "Bild-Upload: " + ImageUploader.uploadStatusLabel();
+        } else {
+            String finished = ImageUploader.finishedSince(now - FINISHED_VISIBLE_MILLIS);
+            if (finished == null) {
                 return;
             }
+            label = finished;
             accent = 0xFF62E05F;
-            if (preparing) {
-                label = "Bild wird vorbereitet …";
-            } else if (ImageUploader.isCheckingNames()) {
-                label = "Aufteilung wird geprüft …";
-            } else {
-                int segments = ImageUploader.batchSegmentCount();
-                if (segments > 0) {
-                    label = "Bild-Upload Teil " + ImageUploader.batchCurrentSegment() + "/" + segments
-                            + ": " + percent(progress) + "%";
-                } else if (progress >= 0.0) {
-                    label = "Bild-Upload: " + percent(progress) + "%";
-                } else {
-                    label = "Warte auf Server …";
-                }
-            }
+            progress = 1.0;
         }
 
         Font font = minecraft.font;
@@ -96,13 +87,17 @@ public final class ImageUploadOverlay {
                 gg.fill(barX0, barY0, barX0 + filled, barY1, accent);
             }
         } else {
-            gg.fill(barX0, barY0, barX1, barY1, accent);
+            // Indeterminate phase (preparing / waiting for the server): a
+            // moving segment instead of a full bar, which would read as done.
+            int barW = Math.max(1, barX1 - barX0);
+            int segW = Math.max(4, barW / 4);
+            int phase = (int) ((now / 25) % (barW + segW));
+            int segX0 = barX0 + phase - segW;
+            int segX1 = Math.min(barX1, segX0 + segW);
+            if (segX1 > barX0) {
+                gg.fill(Math.max(barX0, segX0), barY0, segX1, barY1, accent);
+            }
         }
-    }
-
-    /** Formats a progress fraction as 0..100. */
-    private static int percent(double progress) {
-        return Math.max(0, Math.min(100, (int) Math.round(progress * 100.0)));
     }
 
     /** Shortens the label with an ellipsis until it fits the overlay box. */
