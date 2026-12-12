@@ -23,7 +23,7 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
     private static final String[] CATEGORIES = { "advancements", "playtime", "kills", "deaths" };
     private static final String[] CATEGORY_LABELS = { "Advancements", "Spielzeit", "Gegnerkills", "Tode" };
     private static final String[] PERIODS = { "day", "week", "month" };
-    private static final String[] PERIOD_LABELS = { "Tag", "Woche", "Monat" };
+    private static final String[] PERIOD_LABELS = { "Tag", "Woche", "Unbegrenzt" };
 
     private static final int HEADER_COLOR = 0xFFFFAA00;
     private static final int ROW_COLOR = 0xFFDDDDDD;
