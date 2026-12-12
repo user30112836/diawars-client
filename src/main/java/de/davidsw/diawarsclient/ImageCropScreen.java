@@ -162,6 +162,7 @@ public class ImageCropScreen extends Screen {
         this.infoLine = new StringWidget(20, this.height - 80, this.width - 40, 12,
                 Component.literal(savedInfo), this.font);
         this.addRenderableWidget(this.infoLine);
+        this.setInfo(Component.literal(savedInfo));
 
         this.splitButton = Button.builder(Component.literal(splitToggleLabel()),
                 button -> this.onSplitToggle()).bounds(20, this.height - 60, split[0], 20).build();
@@ -265,6 +266,17 @@ public class ImageCropScreen extends Screen {
         }
         int usable = Math.max(10, maxWidth - this.font.width("…"));
         return Component.literal(this.font.plainSubstrByWidth(text, usable) + "…");
+    }
+
+    /**
+     * Sets the line under the preview, centered: the widget is shrunk to
+     * the text width and centered (StringWidget itself draws left-aligned).
+     */
+    private void setInfo(Component component) {
+        int textW = Math.min(this.font.width(component.getString()), Math.max(1, this.width - 40));
+        this.infoLine.setWidth(textW);
+        this.infoLine.setX((this.width - textW) / 2);
+        this.infoLine.setMessage(component);
     }
 
     /** Dashed rectangle outline (split frame), distinct from the solid selection. */
@@ -765,38 +777,40 @@ public class ImageCropScreen extends Screen {
             String info = this.currentInfoText();
             if (!info.equals(this.lastInfo)) {
                 this.lastInfo = info;
-                this.infoLine.setMessage(this.slotShortage()
+                this.setInfo(this.slotShortage()
                         ? this.clippedText(info).withStyle(ChatFormatting.RED)
                         : this.clippedText(info));
             }
         } else if (this.loadingPreview) {
             if (!this.lastInfo.isEmpty()) {
                 this.lastInfo = "";
-                this.infoLine.setMessage(Component.literal("Bild wird geladen …"));
+                this.setInfo(Component.literal("Bild wird geladen …"));
             }
         } else if (this.loadError != null && !this.loadError.equals(this.lastInfo)) {
             this.lastInfo = this.loadError;
-            this.infoLine.setMessage(this.clippedText(this.loadError).withStyle(ChatFormatting.RED));
+            this.setInfo(this.clippedText(this.loadError).withStyle(ChatFormatting.RED));
         }
     }
 
-    /** The measurements line under the preview (selection size / split result). */
+    /**
+     * The centered line under the preview: just numbers — the selection
+     * size, or in split mode "<cell> | <total selection>". A slot shortage
+     * is the only suffix kept (red, via slotShortage()).
+     */
     private String currentInfoText() {
         if (this.splitUploads) {
-            int count = this.gridRows * this.gridCols;
-            String text = (this.splitLocked() ? "Gesamt · " : "") + this.gridRows + "×" + this.gridCols + " → " + count
-                    + " Bilder · Zelle " + this.cellSize + "×" + this.cellSize;
+            String text = this.cellSize + "×" + this.cellSize
+                    + " | " + this.selW + "×" + this.selH;
             if (this.slotLimit > 0 && this.slotCount >= 0) {
                 int free = this.slotLimit - this.slotCount;
+                int count = this.gridRows * this.gridCols;
                 if (count > free) {
                     text += " · Plätze fehlen (" + free + " frei)";
-                } else if (free - count <= 2) {
-                    text += " · noch " + free + " Plätze frei";
                 }
             }
             return text;
         }
-        return "Auswahl " + this.selW + "×" + this.selH;
+        return this.selW + "×" + this.selH;
     }
 
     /** True when the cached gallery counts cannot hold the current split. */
@@ -853,7 +867,7 @@ public class ImageCropScreen extends Screen {
         }
         String text = progressLabel();
         this.lastInfo = text;
-        this.infoLine.setMessage(this.clippedText(text).withStyle(this.uploadError != null ? ChatFormatting.RED
+        this.setInfo(this.clippedText(text).withStyle(this.uploadError != null ? ChatFormatting.RED
                 : this.uploadDone ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
         boolean failed = this.uploadDone && this.uploadError != null;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = this.uploadDone;
@@ -928,7 +942,7 @@ public class ImageCropScreen extends Screen {
         // Keep the note in the measurements line until the selection changes:
         // tick() only overwrites it when the measurements text differs.
         this.lastInfo = this.currentInfoText();
-        this.infoLine.setMessage(this.clippedText("Abgebrochen.")
+        this.setInfo(this.clippedText("Abgebrochen.")
                 .withStyle(ChatFormatting.YELLOW));
     }
 
@@ -1660,12 +1674,12 @@ public class ImageCropScreen extends Screen {
         this.uploadStartedAt = System.currentTimeMillis();
         this.confirmButton.active = false;
         this.confirmButton.visible = false;
-        this.infoLine.setMessage(this.clippedText("Sende …").withStyle(ChatFormatting.YELLOW));
+        this.setInfo(this.clippedText("Sende …").withStyle(ChatFormatting.YELLOW));
     }
 
     private void showConfirmError(String message) {
         this.lastInfo = "";
-        this.infoLine.setMessage(this.clippedText(message != null ? message : "Unbekannter Fehler.")
+        this.setInfo(this.clippedText(message != null ? message : "Unbekannter Fehler.")
                 .withStyle(ChatFormatting.RED));
     }
 
