@@ -30,6 +30,8 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     /** Poll timer + last receive error shown in the viewer (from the server). */
     private int getErrorRefetchIn;
     private String lastGetError;
+    /** Fast-poll deadline after a receive attempt (error latency ~0.5s). */
+    private long getErrorFastUntil;
 
     public MenuImageViewerScreen(String file, String label, int mapId, String[][] parts, int patternRows, int patternCols, Screen parent) {
         super(label.length() > 40 ? label.substring(0, 37) + "..." : label, parent);
@@ -201,7 +203,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     public void tick() {
         super.tick();
         if (--this.getErrorRefetchIn <= 0) {
-            this.getErrorRefetchIn = 40;
+            this.getErrorRefetchIn = System.currentTimeMillis() < this.getErrorFastUntil ? 10 : 40;
             MenuCache.fetch("image", "0");
         }
         JsonObject data = MenuCache.get("image", "0");
@@ -233,6 +235,8 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
 
     private void giveFiles(String[][] files) {
         this.lastGetError = null;
+        this.getErrorFastUntil = System.currentTimeMillis() + 3000;
+        this.getErrorRefetchIn = 0;
         if (files.length == 0) return;
         int count = 1;
         try { count = Integer.parseInt(this.countValue); } catch (Exception ignored) { }
