@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -105,7 +106,13 @@ public class MenuVaultSelectScreen extends MenuBaseScreen {
         int x = (this.width - w) / 2;
 
         if (bool(data, "canClaim", false)) {
-            this.addRenderableWidget(VaultIcons.create(
+            // No nearby vault to claim (none near, already claimed or wrong
+            // team): keep the "+" visible but disabled instead of offering a
+            // claim that can only fail server-side.
+            JsonObject nearby = data.has("nearby") && data.get("nearby").isJsonObject()
+                ? data.getAsJsonObject("nearby") : null;
+            boolean nearbyAvailable = nearby != null && bool(nearby, "available", false);
+            IconButton claimButton = VaultIcons.create(
                     this.width - margin - CloseButton.SIZE,
                     this.height - margin - CloseButton.SIZE,
                     VaultIcons.ADD, "Vault beanspruchen",
@@ -116,7 +123,12 @@ public class MenuVaultSelectScreen extends MenuBaseScreen {
                         o.addProperty("button", "claim");
                         MenuCache.action(o);
                         openChild(new MenuVaultScreen(this, ""));
-                    }));
+                    });
+            claimButton.active = nearbyAvailable;
+            if (!nearbyAvailable) {
+                claimButton.setTooltip(Tooltip.create(Component.literal("Kein verfügbares Vault in der Nähe")));
+            }
+            this.addRenderableWidget(claimButton);
         }
 
         int btnW = PlayerRows.buttonWidth(w);
