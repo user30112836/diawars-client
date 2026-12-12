@@ -459,7 +459,7 @@ public final class ImageUploader {
         }
         String base = sanitize(baseName);
         if (base == null) {
-            throw new IllegalArgumentException("Ungültiger Name: A–Z, 0–9, . _ - und Leerzeichen, max. 32, nicht „all“.");
+            throw new IllegalArgumentException("Ungültiger Name: A–Z, 0–9, . _ - und Leerzeichen.");
         }
         if (whole == null || whole.width() < 1 || whole.height() < 1
                 || whole.width() % cols != 0 || whole.height() % rows != 0
@@ -1122,7 +1122,7 @@ public final class ImageUploader {
     /** Checks file presence and size without decoding (for pre-validation). */
     public static void validateSource(File file) throws IOException {
         if (file == null || !file.isFile()) {
-            throw new IOException("Datei nicht gefunden: " + (file == null ? "?" : file.getPath()));
+            throw new IOException("Datei nicht gefunden.");
         }
         if (file.length() > MAX_SOURCE_BYTES) {
             throw new IOException("Datei zu groß (max. 16 MB).");
@@ -1133,7 +1133,7 @@ public final class ImageUploader {
     public static String resolveName(File file, String wantedName) {
         String name = wantedName == null || wantedName.isBlank() ? deriveName(file) : sanitize(wantedName);
         if (name == null) {
-            throw new IllegalArgumentException("Ungültiger Name: A–Z, 0–9, . _ - und Leerzeichen, max. 32, nicht „all“.");
+            throw new IllegalArgumentException("Ungültiger Name: A–Z, 0–9, . _ - und Leerzeichen.");
         }
         return name;
     }
