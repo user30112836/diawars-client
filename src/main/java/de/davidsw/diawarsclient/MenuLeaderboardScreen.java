@@ -61,7 +61,6 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
     private String deadlineLabel = "";
     private String periodLabel = "";
     private String status = "ACTIVE";
-    private String hint = "";
     private String myFormatted = "";
     private String minPlaytimeLabel = "";
     private int myRank;
@@ -129,7 +128,6 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
         deadlineLabel = str(data, "deadlineLabel", "");
         periodLabel = str(data, "periodLabel", "");
         status = str(data, "status", "ACTIVE");
-        hint = str(data, "hint", "");
         myFormatted = str(data, "myFormatted", "");
         minPlaytimeLabel = str(data, "minPlaytimeLabel", "");
         myRank = num(data, "myRank", 0);
@@ -241,8 +239,6 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
             extractor.centeredText(this.font,
                 Component.literal(cut("Diese Runde ist beendet", maxWidth)),
                 this.width / 2, 88, GRAY_COLOR);
-        } else if (!hint.isEmpty()) {
-            extractor.centeredText(this.font, Component.literal(cut(hint, maxWidth)), this.width / 2, 88, GRAY_COLOR);
         }
         extractor.centeredText(this.font,
             Component.literal((page + 1) + "/" + totalPages),
