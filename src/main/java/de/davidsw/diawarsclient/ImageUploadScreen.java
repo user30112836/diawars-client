@@ -20,12 +20,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,6 +58,12 @@ public class ImageUploadScreen extends Screen {
     private static final long NAME_CHECK_TIMEOUT_MILLIS = 15_000;
     /** Thumbnail cache cap; oldest entries are evicted beyond this. */
     private static final int MAX_THUMBNAILS = 120;
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("Diawars Upload Icons");
+    /** Sync-arrows icon for the refresh button (32x32 white on transparency). */
+    private static final Identifier REFRESH_ICON =
+            Identifier.fromNamespaceAndPath(CloseButton.NAMESPACE, "menu_refresh");
+    private static boolean refreshRegistered;
 
     private File folder;
     private FileList fileList;
@@ -143,12 +152,13 @@ public class ImageUploadScreen extends Screen {
         this.addRenderableWidget(this.picturesButton);
         this.addRenderableWidget(this.downloadsButton);
 
-        this.folderLabel = new StringWidget(margin, 52, this.width - margin * 2 - 76, 12,
+        this.folderLabel = new StringWidget(margin, 52, this.width - margin * 2 - 28, 12,
                 Component.literal("Ordner: ..."), this.font);
         this.addRenderableWidget(this.folderLabel);
-        this.refreshButton = Button.builder(Component.literal("Neu laden"),
-                button -> this.refreshList())
-                .bounds(this.width - margin - 68, 46, 68, 20).build();
+        ensureRefreshRegistered();
+        this.refreshButton = new IconButton(this.width - margin - CloseButton.SIZE, 46,
+                CloseButton.SIZE, Component.literal("Neu laden"),
+                button -> this.refreshList(), REFRESH_ICON);
         this.refreshButton.setTooltip(Tooltip.create(
                 Component.literal("Liste neu laden")));
         this.addRenderableWidget(this.refreshButton);
@@ -392,6 +402,26 @@ public class ImageUploadScreen extends Screen {
         super.removed();
         this.thumbEpoch++;
         this.releaseThumbnails();
+    }
+
+    /** Registers the refresh icon texture once (see VaultIcons pattern). */
+    private static void ensureRefreshRegistered() {
+        if (refreshRegistered) return;
+        Minecraft client = Minecraft.getInstance();
+        if (client == null) return;
+        String path = "/assets/" + CloseButton.NAMESPACE + "/textures/gui/menu_refresh.png";
+        try (InputStream in = ImageUploadScreen.class.getResourceAsStream(path)) {
+            if (in == null) {
+                LOGGER.warn("Missing Diawars refresh icon {}", path);
+                return;
+            }
+            NativeImage image = NativeImage.read(in);
+            client.getTextureManager().register(REFRESH_ICON,
+                    new DynamicTexture(() -> "diawars refresh icon", image));
+        } catch (Exception e) {
+            LOGGER.warn("Could not load Diawars refresh icon {}", path, e.getMessage());
+        }
+        refreshRegistered = true;
     }
 
     /** Frees every thumbnail texture created for list rows. */
