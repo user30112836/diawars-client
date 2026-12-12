@@ -24,9 +24,12 @@ import java.util.List;
  * older servers without it show a placeholder line).
  *
  * <p>Layout: two columns (controls + preview) when the GUI is wide enough,
- * stacked (preview pinned as a fixed strip at the top) on narrow GUIs. The
- * preview never scrolls away; only the controls scroll when they do not fit
- * the height. All widths derive from {@code this.width}.
+ * or when a stacked strip would not fit the height; stacked (preview pinned
+ * as a fixed strip at the top) on narrow, tall GUIs where both fit without
+ * scrolling. The stacked preview keeps the sidebar's own width instead of
+ * spanning the whole GUI. The preview never scrolls away; only the controls
+ * scroll, clipped to the area below/beside it, when they do not fit the
+ * height. All widths derive from {@code this.width}.
  */
 public class MenuScoreboardScreen extends MenuBaseScreen {
     private static final int ROW_HEIGHT = 20;
@@ -140,16 +143,35 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         boolean isDefault = isDefault(d, sidebar, enabledCount, comps.size());
 
         int availW = Math.max(1, this.width - margin * 2);
-        boolean twoCol = availW >= 430;
-        int previewWidth = twoCol ? 164 : Math.min(240, availW);
+        int top = 34;
+        int contentH = HEADER_HEIGHT + 26
+                + HEADER_HEIGHT
+                + comps.size() * ROW_STRIDE
+                + (anyHint ? 12 : 0)
+                + 26 + ROW_HEIGHT;
+        int fullPreviewH = previewHeight(d, sidebar);
+        // Stacked only when the preview strip plus the controls fit the
+        // height (tall, narrow GUIs); on short GUIs a squeezed two-column
+        // layout keeps the controls on screen instead of pushing them
+        // into/behind a full-width preview strip.
+        boolean stackedFits = top + fullPreviewH + 8 + contentH <= this.height - 12;
+        boolean twoCol = availW >= 430 || (!stackedFits && availW >= 300);
+        int previewWidth = twoCol
+                ? Math.min(164, Math.max(124, availW * 2 / 5))
+                : Math.min(184, availW);
         int controlW = twoCol ? Math.min(252, availW - previewWidth - 14) : Math.min(280, availW);
         int totalW = twoCol ? controlW + 14 + previewWidth : controlW;
         int controlX = (this.width - totalW) / 2;
-        int previewColumnX = twoCol ? controlX + controlW + 14 : controlX;
+        int previewColumnX = twoCol ? controlX + controlW + 14
+                : controlX + Math.max(0, (controlW - previewWidth) / 2);
         this.previewW = previewWidth;
-        this.previewH = previewHeight(d, sidebar);
+        int usableH = Math.max(40, this.height - 12 - top);
+        // Stacked on a short screen: cap the strip (preview lines truncate
+        // at the box) so the controls keep a usable area below it.
+        this.previewH = twoCol
+                ? Math.min(fullPreviewH, Math.max(48, usableH))
+                : Math.min(fullPreviewH, stackedFits ? fullPreviewH : Math.max(48, usableH * 2 / 5));
 
-        int top = 34;
         // The preview is pinned and never scrolls away: two-column it sits
         // beside the controls, stacked it occupies a fixed strip at the top
         // and the controls scroll in the area below it.
@@ -158,17 +180,14 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         int controlTop = twoCol ? top : top + this.previewH + 8;
         int bottom = Math.max(controlTop + 20, this.height - 12);
         int viewH = bottom - controlTop;
-        int contentH = HEADER_HEIGHT + 26
-                + HEADER_HEIGHT
-                + comps.size() * ROW_STRIDE
-                + (anyHint ? 12 : 0)
-                + 26 + ROW_HEIGHT;
         maxScroll = Math.max(0, contentH - viewH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
         int y = maxScroll == 0 ? controlTop + (viewH - contentH) / 2 : controlTop - scrollOffset;
 
         // --- Master switch ---
-        addHeader(controlX, y, controlW, "Anzeige");
+        if (visible(y, HEADER_HEIGHT, controlTop, bottom)) {
+            addHeader(controlX, y, controlW, "Anzeige");
+        }
         y += HEADER_HEIGHT;
         if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addCheckbox(controlX, y, controlW, "Sidebar anzeigen",
@@ -180,7 +199,9 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         y += 26;
 
         // --- Components ---
-        addHeader(controlX, y, controlW, "Inhalte (" + enabledCount + "/" + comps.size() + ")");
+        if (visible(y, HEADER_HEIGHT, controlTop, bottom)) {
+            addHeader(controlX, y, controlW, "Inhalte (" + enabledCount + "/" + comps.size() + ")");
+        }
         y += HEADER_HEIGHT;
         for (JsonObject c : comps) {
             String id = getStr(c, "id", "");
@@ -406,8 +427,11 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
         return sidebar && enabledCount == total;
     }
 
+    /** Only fully-inside rows become widgets: partially scrolled-out rows
+     *  must not slide under the pinned preview (or off the bottom edge)
+     *  where they would peek out beside it and stay clickable while hidden. */
     private static boolean visible(int y, int h, int top, int bottom) {
-        return y + h >= top && y <= bottom;
+        return y >= top && y + h <= bottom;
     }
 
     private static int parseColor(String name) {
