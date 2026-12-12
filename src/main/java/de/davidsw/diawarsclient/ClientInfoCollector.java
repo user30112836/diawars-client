@@ -10,7 +10,8 @@ import java.util.List;
 public class ClientInfoCollector {
     private static final Gson GSON = new Gson();
 
-    public record ModEntry(String id, String version) {}
+    /** "name" is the mod's own display name; the plugin uses it as the suggested whitelist label. */
+    public record ModEntry(String id, String version, String name) {}
 
     public record ClientInfo(
             String minecraftVersion,
@@ -32,6 +33,7 @@ public class ClientInfoCollector {
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
             String id = mod.getMetadata().getId();
             String version = mod.getMetadata().getVersion().getFriendlyString();
+            String name = mod.getMetadata().getName();
 
             if (id.equals("minecraft")) {
                 minecraftVersion = version;
@@ -43,7 +45,7 @@ public class ClientInfoCollector {
             }
             if (id.startsWith("fabric-") || id.equals("fabric")) continue;
 
-            mods.add(new ModEntry(id, version));
+            mods.add(new ModEntry(id, version, name));
         }
 
         ShaderInfoCollector.ShaderInfo shaderInfo = ShaderInfoCollector.collect();
