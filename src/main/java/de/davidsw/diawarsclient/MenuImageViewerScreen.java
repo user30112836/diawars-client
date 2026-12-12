@@ -6,6 +6,8 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
@@ -27,6 +29,8 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private String renameValue;
     private Button maximizeButton;
     private Button minimizeButton;
+    /** Editor-mode Erhalten button (label carries the live item total). */
+    private Button giveButtonEditor;
 
     public MenuImageViewerScreen(String file, String label, int mapId, String[][] parts, int patternRows, int patternCols, Screen parent) {
         super(label.length() > 40 ? label.substring(0, 37) + "..." : label, parent);
@@ -55,6 +59,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     protected void init() {
         this.clearWidgets();
         this.clearIcons();
+        this.giveButtonEditor = null;
         // Full-resolution images use the same disk cache as the maps/admin viewer.
         if (this.minecraft != null) {
             for (String[] part : this.parts) {
@@ -70,50 +75,21 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         int controlsX = center - (fieldW + 8 + buttonW) / 2;
         int controlsY = this.height - (this.parts.length > 1 ? 92 : 86);
 
-        if (this.parts.length > 1 && !this.maximized) {
-            int perRow = Math.max(1, Math.min(8, (this.width - 40) / 24));
-            for (int i = 0; i < this.parts.length && i < 16; i++) {
-                int col = i % perRow;
-                int row = i / perRow;
-                int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
-                final int index = no < this.selected.length ? no : 0;
-                int bx = center - (Math.min(perRow, this.parts.length - row * perRow) * 24) / 2 + col * 24;
-                int by = this.height - 146 + row * 22;
-                Component label = Component.literal(String.valueOf(no))
-                        .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY);
-                this.addRenderableWidget(Button.builder(label, b -> {
-                    this.selected[index] = !this.selected[index];
-                    this.init();
-                }).bounds(bx, by, 20, 20).build());
+        boolean editor = this.maximized && this.parts.length > 1;
+        if (editor) {
+            // Full-screen selection editor (see createEditorBar): large
+            // clickable pattern cells; receiving happens here. The normal
+            // split view below is view-only apart from renaming, so there
+            // is no numbered button strip (the old one capped at 16 parts
+            // and collided with these controls on larger splits).
+            this.createEditorBar();
+        } else if (!this.maximized) {
+            if (this.parts.length == 1) {
+                this.countBox = this.makeCountBox(controlsX, controlsY, fieldW);
+                this.addRenderableWidget(this.countBox);
+            } else {
+                this.countBox = null;
             }
-        }
-
-        if (!this.maximized) {
-            this.countBox = new EditBox(this.font, controlsX, controlsY, fieldW, 20, Component.literal(""));
-            this.countBox.setMaxLength(2);
-            this.countBox.setValue(this.countValue);
-            this.countBox.setResponder(value -> {
-                StringBuilder digits = new StringBuilder();
-                for (char c : value.toCharArray()) {
-                    if (Character.isDigit(c) && digits.length() < 2) digits.append(c);
-                }
-                String clean;
-                if (digits.length() == 0) {
-                    clean = ""; // allow clearing the field while editing
-                } else {
-                    int amount = Integer.parseInt(digits.toString());
-                    clean = String.valueOf(Math.max(1, Math.min(64, amount)));
-                }
-                this.countValue = clean;
-                if (!clean.equals(value)) this.countBox.setValue(clean);
-            });
-            this.addRenderableWidget(this.countBox);
-        } else {
-            this.countBox = null;
-            this.renameBox = null;
-        }
-
-        if (!this.maximized) {
             int renameY = this.height - (this.parts.length > 1 ? 66 : 60);
             int renameW = Math.min(180, this.width - 200);
             int renameX = center - (renameW + 8 + 90) / 2;
@@ -125,15 +101,20 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             this.addRenderableWidget(Button.builder(Component.literal("Umbenennen"), b -> rename())
                     .bounds(renameX + renameW + 8, renameY, 90, 20).build());
 
-            java.util.List<String[]> chosen = new java.util.ArrayList<>();
-            for (int i = 0; i < this.parts.length; i++) {
-                int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
-                if (no >= this.selected.length || this.selected[no]) chosen.add(this.parts[i]);
+            if (this.parts.length == 1) {
+                java.util.List<String[]> chosen = new java.util.ArrayList<>();
+                for (int i = 0; i < this.parts.length; i++) {
+                    int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+                    if (no >= this.selected.length || this.selected[no]) chosen.add(this.parts[i]);
+                }
+                final String[][] chosenParts = chosen.toArray(new String[0][]);
+                this.addRenderableWidget(Button.builder(Component.literal("Erhalten"), b ->
+                        giveFiles(chosenParts))
+                        .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
             }
-            final String[][] chosenParts = chosen.toArray(new String[0][]);
-            this.addRenderableWidget(Button.builder(Component.literal("Erhalten"), b ->
-                    giveFiles(chosenParts))
-                    .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
+        } else {
+            this.countBox = null;
+            this.renameBox = null;
         }
         if (!this.maximized) { addBackButton(this.height - 34); } else { addCloseButton(); }
         int iconSize = 24;
@@ -150,6 +131,159 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                     .bounds(maxX, maxY, iconSize, iconSize).build();
             this.addRenderableWidget(this.maximizeButton);
         }
+    }
+
+    /** Shared Anzahl field (normal single view + selection editor bar). */
+    private EditBox makeCountBox(int x, int y, int w) {
+        EditBox box = new EditBox(this.font, x, y, w, 20, Component.literal(""));
+        box.setMaxLength(2);
+        box.setValue(this.countValue);
+        box.setResponder(value -> {
+            StringBuilder digits = new StringBuilder();
+            for (char c : value.toCharArray()) {
+                if (Character.isDigit(c) && digits.length() < 2) digits.append(c);
+            }
+            String clean;
+            if (digits.length() == 0) {
+                clean = ""; // allow clearing the field while editing
+            } else {
+                int amount = Integer.parseInt(digits.toString());
+                clean = String.valueOf(Math.max(1, Math.min(64, amount)));
+            }
+            this.countValue = clean;
+            if (!clean.equals(value)) box.setValue(clean);
+            this.updateEditorGiveLabel();
+        });
+        return box;
+    }
+
+    private int currentCount() {
+        int count = 1;
+        try { count = Integer.parseInt(this.countValue); } catch (Exception ignored) { }
+        return Math.max(1, Math.min(64, count));
+    }
+
+    private int selectedPartCount() {
+        int n = 0;
+        for (int i = 0; i < this.parts.length; i++) {
+            int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+            if (no >= this.selected.length || this.selected[no]) n++;
+        }
+        return n;
+    }
+
+    private String editorGiveLabel() {
+        return "Erhalten (" + (this.selectedPartCount() * this.currentCount()) + ")";
+    }
+
+    private void updateEditorGiveLabel() {
+        if (this.giveButtonEditor != null) {
+            this.giveButtonEditor.setMessage(Component.literal(this.editorGiveLabel()));
+        }
+    }
+
+    /** Editor bottom bar: Abbrechen | Alle | Keine | Umkehren | Anzahl | Erhalten (total). */
+    private void createEditorBar() {
+        int barY = this.height - 34;
+        // Reserve the minimize icon in the bottom-right corner.
+        int avail = Math.max(60, this.width - 44 - 20);
+        int[] widths = UiFit.fit(new int[]{84, 60, 60, 90, 60, 120}, 6, avail, 30, 2);
+        int gap = widths[6];
+        int x = 20;
+        Button abbrechen = Button.builder(Component.literal("Abbrechen"), b -> this.toggleMaximized())
+                .bounds(x, barY, widths[0], 20).build();
+        x += widths[0] + gap;
+        Button alle = Button.builder(Component.literal("Alle"), b -> this.bulkSelect(1))
+                .bounds(x, barY, widths[1], 20).build();
+        x += widths[1] + gap;
+        Button keine = Button.builder(Component.literal("Keine"), b -> this.bulkSelect(0))
+                .bounds(x, barY, widths[2], 20).build();
+        x += widths[2] + gap;
+        Button umkehren = Button.builder(Component.literal("Umkehren"), b -> this.bulkSelect(2))
+                .bounds(x, barY, widths[3], 20).build();
+        x += widths[3] + gap;
+        this.countBox = this.makeCountBox(x, barY, widths[4]);
+        this.countBox.setTooltip(Tooltip.create(Component.literal("Anzahl (1-64)")));
+        x += widths[4] + gap;
+        this.giveButtonEditor = Button.builder(Component.literal(this.editorGiveLabel()),
+                b -> this.giveSelectedParts()).bounds(x, barY, widths[5], 20).build();
+        this.addRenderableWidget(abbrechen);
+        this.addRenderableWidget(alle);
+        this.addRenderableWidget(keine);
+        this.addRenderableWidget(umkehren);
+        this.addRenderableWidget(this.countBox);
+        this.addRenderableWidget(this.giveButtonEditor);
+    }
+
+    /** Editor bulk actions: 1 = all, 0 = none, 2 = invert (existing parts only). */
+    private void bulkSelect(int mode) {
+        if (!this.maximized) {
+            return;
+        }
+        for (int i = 0; i < this.parts.length; i++) {
+            int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+            if (no < this.selected.length) {
+                this.selected[no] = mode == 1 || (mode == 2 && !this.selected[no]);
+            }
+        }
+        this.updateEditorGiveLabel();
+    }
+
+    /** Editor receive: the currently selected parts, Anzahl times each. */
+    private void giveSelectedParts() {
+        java.util.List<String[]> chosen = new java.util.ArrayList<>();
+        for (int i = 0; i < this.parts.length; i++) {
+            int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+            if (no >= this.selected.length || this.selected[no]) chosen.add(this.parts[i]);
+        }
+        this.giveFiles(chosen.toArray(new String[0][]));
+    }
+
+    /** Shared pattern layout: {cell, ox, oy, rows, cols} for a given area. */
+    private int[] patternGeometry(int areaTop, int maxW, int maxH) {
+        int rows = this.patternRows > 0 ? this.patternRows : 1;
+        int cols = this.patternCols > 0 ? this.patternCols : this.parts.length;
+        int cell = Math.max(1, Math.min(maxW / cols, maxH / rows));
+        int ox = (this.width - cell * cols) / 2;
+        int oy = areaTop + (maxH - cell * rows) / 2;
+        return new int[]{cell, ox, oy, rows, cols};
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClicked) {
+        if (this.maximized && this.parts.length > 1 && event.button() == 0) {
+            // Editor: clicking a pattern cell toggles that part. Uses the
+            // same geometry as rendering (full width, above the bottom bar).
+            int[] g = this.patternGeometry(0, Math.max(1, this.width), Math.max(1, this.height - 48));
+            int cell = g[0];
+            int ox = g[1];
+            int oy = g[2];
+            double ex = event.x();
+            double ey = event.y();
+            if (cell > 0 && ex >= ox && ey >= oy) {
+                int col = (int) ((ex - ox) / cell);
+                int row = (int) ((ey - oy) / cell);
+                if (col >= 0 && col < g[4] && row >= 0 && row < g[3]) {
+                    int no = row * g[4] + col + 1;
+                    if (no < this.selected.length && this.partExists(no)) {
+                        this.selected[no] = !this.selected[no];
+                        this.updateEditorGiveLabel();
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.mouseClicked(event, doubleClicked);
+    }
+
+    private boolean partExists(int no) {
+        for (int i = 0; i < this.parts.length; i++) {
+            int partNo = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+            if (partNo == no) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void toggleMaximized() {
@@ -193,12 +327,15 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         // Draw the image first so the widgets (including the overlay toggle)
         // stay on top even when the image fills the whole screen.
         int areaTop = this.maximized ? 0 : 32;
-        int areaBottom = this.maximized ? this.height : this.height - (this.parts.length > 1 ? 176 : 132);
+        boolean editor = this.maximized && this.parts.length > 1;
+        int areaBottom = this.maximized
+                ? (editor ? this.height - 48 : this.height)
+                : this.height - (this.parts.length > 1 ? 92 : 132);
         int maxW = this.maximized ? Math.max(1, this.width) : Math.max(64, this.width - 40);
         int maxH = this.maximized ? Math.max(1, this.height) : Math.max(48, areaBottom - areaTop);
 
         if (this.parts.length > 1) {
-            renderPattern(e, areaTop, maxW, maxH);
+            renderPattern(e, areaTop, maxW, maxH, mx, my);
         } else {
             renderSingle(e, this.parts[0], areaTop, maxW, maxH);
         }
@@ -213,8 +350,8 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                     toggle.getX() + 4, toggle.getY() + 4,
                     0.0F, 0.0F, 16, 16, 32, 32, 32, 32);
         }
-        if (!this.maximized) e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
-                this.width / 2, this.height - (this.parts.length > 1 ? 104 : 98), 0xFFAAAAAA);
+        if (!this.maximized && this.countBox != null) e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
+                this.width / 2, this.height - 98, 0xFFAAAAAA);
     }
 
     private void renderSingle(GuiGraphicsExtractor e, String[] part, int areaTop, int maxW, int maxH) {
@@ -245,19 +382,20 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         e.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0.0F, 0.0F, w, h, texW, texH, texW, texH);
     }
 
-    private void renderPattern(GuiGraphicsExtractor e, int areaTop, int maxW, int maxH) {
-        int rows = this.patternRows > 0 ? this.patternRows : 1;
-        int cols = this.patternCols > 0 ? this.patternCols : this.parts.length;
+    private void renderPattern(GuiGraphicsExtractor e, int areaTop, int maxW, int maxH, int mx, int my) {
+        int[] g = this.patternGeometry(areaTop, maxW, maxH);
+        int cell = g[0];
+        int ox = g[1];
+        int oy = g[2];
+        int rows = g[3];
+        int cols = g[4];
+        int gridW = cell * cols;
+        int gridH = cell * rows;
         java.util.Map<Integer, String[]> byNo = new java.util.HashMap<>();
         for (int i = 0; i < this.parts.length; i++) {
             int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
             byNo.put(no, this.parts[i]);
         }
-        int cell = Math.max(1, Math.min(maxW / cols, maxH / rows));
-        int gridW = cell * cols;
-        int gridH = cell * rows;
-        int ox = (this.width - gridW) / 2;
-        int oy = areaTop + (maxH - gridH) / 2;
         e.fill(ox - 2, oy - 2, ox + gridW + 2, oy + gridH + 2, 0xFF1E1E1E);
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
@@ -288,6 +426,9 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                 if (!isSelected) {
                     e.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, 0x99000000);
                     if (cell >= 12) e.centeredText(this.font, Component.literal("×"), x + cell / 2, y + (cell - this.font.lineHeight) / 2, 0xFFFFFFFF);
+                }
+                if (this.maximized && mx >= x && mx < x + cell && my >= y && my < y + cell) {
+                    e.outline(x, y, cell, cell, 0xFFFFFFFF);
                 }
             }
         }
