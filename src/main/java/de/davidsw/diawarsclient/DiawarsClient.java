@@ -37,6 +37,12 @@ public class DiawarsClient implements ClientModInitializer {
 	private static volatile String pendingReportDialogJson;
 
 	/**
+	 * JSON of the latest {@code diawars:bug_dialog} dialog request; parsed
+	 * and opened on the next client tick, see {@link BugDialogScreen}.
+	 */
+	private static volatile String pendingBugDialogJson;
+
+	/**
 	 * JSON of the latest {@code diawars:whitelist_dialog} dialog request;
 	 * parsed and opened on the next client tick, see {@link WhitelistScreen}.
 	 */
@@ -73,6 +79,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(ImageOfferPayload.TYPE, ImageOfferPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ImageCheckPayload.TYPE, ImageCheckPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(ReportSubmitPayload.TYPE, ReportSubmitPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(BugSubmitPayload.TYPE, BugSubmitPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(WhitelistRequestPayload.TYPE, WhitelistRequestPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(PlaytimeRequestPayload.TYPE, PlaytimeRequestPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(MenuFetchPayload.TYPE, MenuFetchPayload.CODEC);
@@ -86,6 +93,7 @@ public class DiawarsClient implements ClientModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(TextInputPayload.TYPE, TextInputPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ScreenshotPayload.TYPE, ScreenshotPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ReportDialogPayload.TYPE, ReportDialogPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(BugDialogPayload.TYPE, BugDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(WhitelistDialogPayload.TYPE, WhitelistDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(PlaytimeDialogPayload.TYPE, PlaytimeDialogPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ImageCheckOkPayload.TYPE, ImageCheckOkPayload.CODEC);
@@ -118,6 +126,12 @@ public class DiawarsClient implements ClientModInitializer {
 				(payload, context) -> {
 					if (ServerHandshake.isActive()) {
 						pendingReportDialogJson = payload.json();
+					}
+				});
+		ClientPlayNetworking.registerGlobalReceiver(BugDialogPayload.TYPE,
+				(payload, context) -> {
+					if (ServerHandshake.isActive()) {
+						pendingBugDialogJson = payload.json();
 					}
 				});
 		ClientPlayNetworking.registerGlobalReceiver(WhitelistDialogPayload.TYPE,
@@ -212,6 +226,10 @@ public class DiawarsClient implements ClientModInitializer {
 				&& ClientPlayNetworking.canSend(ReportSubmitPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
 				&& sendReportSubmit(json));
+		BugDialogScreen.initSubmitSender(json -> ServerHandshake.isActive()
+				&& ClientPlayNetworking.canSend(BugSubmitPayload.TYPE)
+				&& Minecraft.getInstance().getConnection() != null
+				&& sendBugSubmit(json));
 		WhitelistScreen.initRequestSender(json -> ServerHandshake.isActive()
 				&& ClientPlayNetworking.canSend(WhitelistRequestPayload.TYPE)
 				&& Minecraft.getInstance().getConnection() != null
@@ -287,6 +305,15 @@ public class DiawarsClient implements ClientModInitializer {
 					client.gui.setScreen(reportDialogScreen);
 				}
 			}
+			String pendingBugDialog = pendingBugDialogJson;
+			if (pendingBugDialog != null) {
+				pendingBugDialogJson = null;
+				BugDialogScreen bugDialogScreen = BugDialogScreen.parseOrNull(pendingBugDialog);
+				if (bugDialogScreen != null) {
+					if (client.gui.screen() instanceof MenuBaseScreen menu) bugDialogScreen.setParent(menu);
+					client.gui.setScreen(bugDialogScreen);
+				}
+			}
 			String pendingWhitelistDialog = pendingWhitelistDialogJson;
 			if (pendingWhitelistDialog != null) {
 				pendingWhitelistDialogJson = null;
@@ -325,7 +352,8 @@ public class DiawarsClient implements ClientModInitializer {
 			}
 			String pendingScreenshot = pendingScreenshotJson;
 			if (pendingScreenshot != null) {
-				if (client.gui.screen() instanceof ReportDialogScreen) {
+				if (client.gui.screen() instanceof ReportDialogScreen
+						|| client.gui.screen() instanceof BugDialogScreen) {
 					// The dialog that requested the screenshot is still on
 					// screen — wait so the capture shows the world, not the
 					// submit overlay.
@@ -370,6 +398,15 @@ public class DiawarsClient implements ClientModInitializer {
 	private static boolean sendReportSubmit(String json) {
 		try {
 			ClientPlayNetworking.send(new ReportSubmitPayload(json));
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean sendBugSubmit(String json) {
+		try {
+			ClientPlayNetworking.send(new BugSubmitPayload(json));
 			return true;
 		} catch (Exception e) {
 			return false;

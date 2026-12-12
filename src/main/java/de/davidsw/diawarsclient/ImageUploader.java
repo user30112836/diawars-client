@@ -198,7 +198,7 @@ public final class ImageUploader {
     private static void recordError(PreparedUpload upload, String message) {
         overlayError = message;
         overlayErrorAt = System.currentTimeMillis();
-        if (upload != null && upload.report() != null) {
+        if (upload != null && (upload.report() != null || upload.bug() != null)) {
             ErrorFeedback sink = errorFeedback;
             if (sink != null) {
                 sink.show(message);
@@ -229,14 +229,15 @@ public final class ImageUploader {
     }
 
     /**
-     * One prepared upload. {@code report} is non-null only for report
+     * One prepared upload. {@code report}/{@code bug} are non-null only for
      * screenshot attachments (see {@link ReportScreenshot}): those uploads
-     * are tagged with a {@code report} field in offer and chunks so the
-     * server stores them under the report instead of the player's gallery.
+     * are tagged with a {@code report}/{@code bug} field in offer and chunks
+     * so the server stores them under the report/bug instead of the player's
+     * gallery.
      */
-    public record PreparedUpload(String fileName, List<String> chunks, long bytes, String hash, String report) {
+    public record PreparedUpload(String fileName, List<String> chunks, long bytes, String hash, String report, String bug) {
         public PreparedUpload(String fileName, List<String> chunks, long bytes, String hash) {
-            this(fileName, chunks, bytes, hash, null);
+            this(fileName, chunks, bytes, hash, null, null);
         }
     }
 
@@ -432,7 +433,7 @@ public final class ImageUploader {
         if (crop != null) {
             image = applyCrop(image, crop);
         }
-        return encode(image, name, null);
+        return encode(image, name, null, null);
     }
 
     /** Max squares per direction of a split upload (≤ 25 segments total). */
@@ -491,25 +492,26 @@ public final class ImageUploader {
                 if (cell > SPLIT_MAX_CELL) {
                     cellImage = scale(cellImage, (double) SPLIT_MAX_CELL / cell);
                 }
-                segments.add(encode(cellImage, segmentName(base, row * cols + col + 1), null));
+                segments.add(encode(cellImage, segmentName(base, row * cols + col + 1), null, null));
             }
         }
         return segments;
     }
 
     /**
-     * Prepares a report screenshot upload from an already-captured PNG file
-     * (see {@link ReportScreenshot}): no name derivation, no crop — the file
-     * and name come from the server request ({@code report-<id>}). Chunks and
-     * offer are tagged with the report id so the server stores the image
-     * under the report instead of the player's gallery.
+     * Prepares a screenshot upload (report or bug) from an already-captured
+     * PNG file (see {@link ReportScreenshot}): no name derivation, no crop —
+     * the file and name come from the server request ({@code report-<id>} /
+     * {@code bug-<id>}). Chunks and offer are tagged with the report/bug id
+     * so the server stores the image under the report/bug instead of the
+     * player's gallery.
      *
      * @throws IOException              when the file cannot be read as an image
-     * @throws IllegalArgumentException when the upload name or report is invalid
+     * @throws IllegalArgumentException when the upload name or report/bug is invalid
      */
-    public static PreparedUpload prepareShot(File pngFile, String wantedName, String report) throws IOException {
-        if (report == null || report.isBlank()) {
-            throw new IllegalArgumentException("Screenshot ohne Report-ID.");
+    public static PreparedUpload prepareShot(File pngFile, String wantedName, String report, String bug) throws IOException {
+        if ((report == null || report.isBlank()) && (bug == null || bug.isBlank())) {
+            throw new IllegalArgumentException("Screenshot ohne Report-/Bug-ID.");
         }
         String name = sanitize(wantedName);
         if (name == null) {
@@ -519,11 +521,11 @@ public final class ImageUploader {
         if (image == null) {
             throw new IOException("Screenshot ist kein lesbares Bild.");
         }
-        return encode(image, name, report);
+        return encode(image, name, report, bug);
     }
 
-    /** Fits, encodes and chunks an image; {@code report} tags report uploads. */
-    private static PreparedUpload encode(BufferedImage image, String name, String report) throws IOException {
+    /** Fits, encodes and chunks an image; {@code report}/{@code bug} tag screenshot uploads. */
+    private static PreparedUpload encode(BufferedImage image, String name, String report, String bug) throws IOException {
         BufferedImage fitted = fitForUpload(image);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -545,9 +547,12 @@ public final class ImageUploader {
             if (report != null) {
                 json.addProperty("report", report);
             }
+            if (bug != null) {
+                json.addProperty("bug", bug);
+            }
             chunks.add(GSON.toJson(json));
         }
-        return new PreparedUpload(name, chunks, png.length, sha256Hex(png), report);
+        return new PreparedUpload(name, chunks, png.length, sha256Hex(png), report, bug);
     }
 
     /**
@@ -571,6 +576,9 @@ public final class ImageUploader {
         offer.addProperty("hash", upload.hash());
         if (upload.report() != null) {
             offer.addProperty("report", upload.report());
+        }
+        if (upload.bug() != null) {
+            offer.addProperty("bug", upload.bug());
         }
         if (!offerSender.sendOffer(GSON.toJson(offer))) {
             offerError = "Upload nicht gestartet (keine Verbindung).";

@@ -13,11 +13,12 @@ import org.jspecify.annotations.NonNull;
  *
  * <p>Wire format: {@code ClientboundCustomPayloadPacket} with id
  * {@code diawars:screenshot} and a single {@code STRING_UTF8} JSON document:
- * {@code {"report": "17", "file": "report-17"}}. The server sends it when the
- * reporter opts in via {@code /report shot}; the mod captures the current
- * frame and uploads it through the regular offer/chunk pipeline tagged with
- * the report id, so the server stores it under the report instead of the
- * uploader's gallery.</p>
+ * {@code {"report": "17", "file": "report-17"}} for player reports, or
+ * {@code {"bug": "17", "file": "bug-17"}} for bug reports. The server sends it
+ * when the reporter opts in; the mod captures the current frame and uploads
+ * it through the regular offer/chunk pipeline tagged with the report/bug id,
+ * so the server stores it under the report/bug instead of the uploader's
+ * gallery.</p>
  */
 public record ScreenshotPayload(String json) implements CustomPacketPayload {
     public static final CustomPacketPayload.Type<ScreenshotPayload> TYPE =

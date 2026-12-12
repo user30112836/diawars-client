@@ -22,6 +22,10 @@ import java.util.concurrent.CompletableFuture;
  * the server stores it under the report instead of the uploader's gallery
  * (see {@link ImageUploader#prepareShot}). The temp PNG is deleted after
  * encoding; nothing screenshots-related is kept client-side.</p>
+ *
+ * <p>Bug reports reuse this signal with a {@code bug} field instead of
+ * {@code report} (see {@link BugDialogScreen}); the upload is then tagged
+ * with the bug id and stored under the bug.</p>
  */
 public final class ReportScreenshot {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -38,17 +42,23 @@ public final class ReportScreenshot {
      * thread: the capture straight away reads the current render target, so
      * the screenshot shows exactly what the player sees at that moment.
      *
-     * @param json {@code {"report": "17", "file": "report-17"}}
+     * @param json {@code {"report": "17", "file": "report-17"}} (or the
+     *             {@code bug} variant for bug reports)
      */
     public static void handle(Minecraft minecraft, String json) {
-        String report;
+        String report = null;
+        String bug = null;
         String fileName;
         try {
             JsonObject root = GSON.fromJson(json, JsonObject.class);
             if (root == null) {
                 throw new IllegalArgumentException("JSON is null");
             }
-            report = root.get("report").getAsString();
+            if (root.has("bug") && root.get("bug").isJsonPrimitive()) {
+                bug = root.get("bug").getAsString();
+            } else {
+                report = root.get("report").getAsString();
+            }
             fileName = root.get("file").getAsString();
         } catch (Exception e) {
             LOGGER.warn("Invalid diawars:screenshot document: {}", json, e);
@@ -59,6 +69,8 @@ public final class ReportScreenshot {
             return;
         }
 
+        final String reportTag = report;
+        final String bugTag = bug;
         File folder = new File(minecraft.gameDirectory, TEMP_FOLDER);
         File temp = new File(folder, fileName + ".png");
         // The callback runs on the render thread when the GPU read-back has
@@ -76,13 +88,13 @@ public final class ReportScreenshot {
                     } finally {
                         image.close();
                     }
-                    upload(minecraft, temp, fileName, report);
+                    upload(minecraft, temp, fileName, reportTag, bugTag);
                 }));
     }
 
-    private static void upload(Minecraft minecraft, File temp, String fileName, String report) {
+    private static void upload(Minecraft minecraft, File temp, String fileName, String report, String bug) {
         try {
-            ImageUploader.PreparedUpload upload = ImageUploader.prepareShot(temp, fileName, report);
+            ImageUploader.PreparedUpload upload = ImageUploader.prepareShot(temp, fileName, report, bug);
             if (ImageUploader.requestUpload(upload)) {
                 // From here on the server provides the feedback in chat
                 // (reject reasons or the attachment confirmation).

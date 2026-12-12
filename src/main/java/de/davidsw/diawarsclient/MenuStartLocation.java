@@ -91,6 +91,7 @@ public final class MenuStartLocation {
                 || screen instanceof MenuVaultInviteScreen
                 || screen instanceof SelfKillConfirmScreen
                 || screen instanceof ReportDialogScreen
+                || screen instanceof BugDialogScreen
                 || screen instanceof TextInputScreen
                 || screen instanceof WhitelistScreen
                 || screen instanceof PlaytimeScreen
