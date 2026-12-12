@@ -21,7 +21,7 @@ import java.util.List;
 public class MenuLeaderboardScreen extends MenuBaseScreen {
     private static final String SECTION = "leaderboard";
     private static final String[] CATEGORIES = { "advancements", "playtime", "kills", "deaths" };
-    private static final String[] CATEGORY_LABELS = { "Fortschritte", "Spielzeit", "Gegnerkills", "Tode" };
+    private static final String[] CATEGORY_LABELS = { "Advancements", "Spielzeit", "Gegnerkills", "Tode" };
     private static final String[] PERIODS = { "day", "week", "month" };
     private static final String[] PERIOD_LABELS = { "Tag", "Woche", "Monat" };
 

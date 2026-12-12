@@ -36,10 +36,10 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     private static final String CLIENT_MENU_SETTINGS_ID = "menu_settings";
 
     enum MainTab {
-        UEBERSICHT("Übersicht", Set.of("images", "vault", "events")),
+        UEBERSICHT("Übersicht", Set.of("images", "vault", "events", "leaderboard")),
         TRIGGER_TOGGLES("Trigger/Toggles", Set.of("lobby", "pvp", "selfkill", "nightvision", "inventory")),
         EINSTELLUNGEN("Einstellungen", Set.of("border", "scoreboard")),
-        WEITERES("Weiteres", Set.of("report", "bug", "playtime", "mods", "leaderboard"));
+        WEITERES("Weiteres", Set.of("report", "bug", "playtime", "mods"));
 
         final String label;
         final Set<String> buttonIds;
