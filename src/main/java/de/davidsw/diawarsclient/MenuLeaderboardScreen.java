@@ -58,7 +58,6 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
     private int tableRight = 120;
     private int tableY = TABLE_HEADER_Y;
 
-    private String deadlineLabel = "";
     private String periodLabel = "";
     private String status = "ACTIVE";
     private String myFormatted = "";
@@ -125,7 +124,6 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
         }
         page = num(data, "page", page);
         int totalPages = Math.max(1, num(data, "totalPages", 1));
-        deadlineLabel = str(data, "deadlineLabel", "");
         periodLabel = str(data, "periodLabel", "");
         status = str(data, "status", "ACTIVE");
         myFormatted = str(data, "myFormatted", "");
@@ -229,9 +227,7 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
 
         int totalPages = Math.max(1, num(data, "totalPages", 1));
         int maxWidth = this.width - margin * 2;
-        String deadline = "month".equals(PERIODS[period])
-            ? periodLabel
-            : "Frist: " + deadlineLabel + (periodLabel.isEmpty() ? "" : " · " + periodLabel);
+        String deadline = periodLabel;
         extractor.centeredText(this.font, Component.literal(cut(deadline, maxWidth)), this.width / 2, 76, GRAY_COLOR);
         if ("STOPPED".equals(status)) {
             extractor.centeredText(this.font,
