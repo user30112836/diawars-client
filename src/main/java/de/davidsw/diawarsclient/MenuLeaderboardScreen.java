@@ -54,6 +54,7 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
     private int nameXCol = 20;
     private int teamXCol = 60;
     private int valueXCol = 100;
+    private int prizeXCol = 100;
     private int tableRight = 120;
     private int tableY = TABLE_HEADER_Y;
 
@@ -169,8 +170,9 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
         tableX = (this.width - w) / 2;
         tableW = w;
         nameXCol = tableX + 34;
-        teamXCol = tableX + (int) (w * 0.50);
-        valueXCol = tableX + (int) (w * 0.78);
+        teamXCol = tableX + (int) (w * 0.42);
+        valueXCol = tableX + (int) (w * 0.64);
+        prizeXCol = tableX + (int) (w * 0.82);
         tableRight = tableX + w;
         tableY = TABLE_HEADER_Y;
 
@@ -231,18 +233,16 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
         int maxWidth = this.width - margin * 2;
         String deadline = "Frist: " + deadlineLabel + (periodLabel.isEmpty() ? "" : " · " + periodLabel);
         extractor.centeredText(this.font, Component.literal(cut(deadline, maxWidth)), this.width / 2, 76, GRAY_COLOR);
-        String prizeLine = "Preise: 1. " + prize1 + " · 2. " + prize2 + " · 3. " + prize3 + " Diamanten";
-        extractor.centeredText(this.font, Component.literal(cut(prizeLine, maxWidth)), this.width / 2, 88, GOLD_COLOR);
         if ("STOPPED".equals(status)) {
             extractor.centeredText(this.font,
                 Component.literal(cut("Diese Runde wurde angehalten – keine Preise", maxWidth)),
-                this.width / 2, 100, RED_COLOR);
+                this.width / 2, 88, RED_COLOR);
         } else if ("PAID".equals(status) || "DONE".equals(status)) {
             extractor.centeredText(this.font,
                 Component.literal(cut("Diese Runde ist beendet", maxWidth)),
-                this.width / 2, 100, GRAY_COLOR);
+                this.width / 2, 88, GRAY_COLOR);
         } else if (!hint.isEmpty()) {
-            extractor.centeredText(this.font, Component.literal(cut(hint, maxWidth)), this.width / 2, 100, GRAY_COLOR);
+            extractor.centeredText(this.font, Component.literal(cut(hint, maxWidth)), this.width / 2, 88, GRAY_COLOR);
         }
         extractor.centeredText(this.font,
             Component.literal((page + 1) + "/" + totalPages),
@@ -269,12 +269,14 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
     private void renderTable(GuiGraphicsExtractor extractor) {
         int nameColW = teamXCol - nameXCol - 4;
         int teamColW = valueXCol - teamXCol - 4;
-        int valueColW = tableRight - valueXCol;
+        int valueColW = prizeXCol - valueXCol - 4;
+        int prizeColW = tableRight - prizeXCol;
 
         extractor.text(this.font, Component.literal("Platz"), tableX, tableY, HEADER_COLOR);
         extractor.text(this.font, Component.literal("Spieler"), nameXCol, tableY, HEADER_COLOR);
         extractor.text(this.font, Component.literal("Team"), teamXCol, tableY, HEADER_COLOR);
         extractor.text(this.font, Component.literal("Wert"), valueXCol, tableY, HEADER_COLOR);
+        extractor.text(this.font, Component.literal("Preis"), prizeXCol, tableY, HEADER_COLOR);
 
         int y = ROWS_Y;
         if (rows.isEmpty()) {
@@ -293,8 +295,23 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
                 row.mine() ? AQUA_COLOR : TEXT_COLOR);
             extractor.text(this.font, Component.literal(cut(row.team(), teamColW)), teamXCol, y, row.teamColor());
             extractor.text(this.font, Component.literal(cut(row.value(), valueColW)), valueXCol, y, ROW_COLOR);
+            String prize = prizeText(row.rank());
+            extractor.text(this.font, Component.literal(cut(prize, prizeColW)), prizeXCol, y,
+                "–".equals(prize) ? ROW_COLOR : GOLD_COLOR);
             y += ROW_H;
         }
+    }
+
+    /** Diamond prize for a place (from the section's prizes), or "–" without one. */
+    private String prizeText(int rank) {
+        if ("STOPPED".equals(status) || "DONE".equals(status)) return "–";
+        int amount = switch (rank) {
+            case 1 -> prize1;
+            case 2 -> prize2;
+            case 3 -> prize3;
+            default -> 0;
+        };
+        return amount > 0 ? Integer.toString(amount) : "–";
     }
 
     /** Sidebar team colors: TEAM_A green, TEAM_B blue. */
