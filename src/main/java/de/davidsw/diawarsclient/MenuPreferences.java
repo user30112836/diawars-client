@@ -13,9 +13,6 @@ import java.nio.file.Path;
  * Client-side menu preferences, persisted as JSON in
  * {@code <gameDir>/config/diawars-client-menu.json}.
  *
- * <p>{@code useInventoryMenu}: open the server inventory menu instead of the
- * client-mod menu when opening the main menu.</p>
- *
  * <p>{@code startMode}: what a fresh menu open shows — the last screen of the
  * session ({@link StartMode#RESUME}, see {@link MenuStartLocation}) or one of
  * the four main-menu tabs. The preference itself persists; the resume
@@ -26,7 +23,7 @@ public final class MenuPreferences {
     private static final String CONFIG_DIR = "config";
     private static final String FILE_NAME = "diawars-client-menu.json";
 
-    /** What opening the menu fresh (key press, /menu, inventory "Client-Menü") shows. */
+    /** What opening the menu fresh (key press, /menu) shows. */
     public enum StartMode {
         RESUME("Zuletzt geöffnet", "Zuletzt geöffnete Seite (nur diese Sitzung)"),
         UEBERSICHT("Übersicht", "Startet immer auf der Übersicht (Standard)"),
@@ -54,22 +51,9 @@ public final class MenuPreferences {
     }
 
     private static boolean loaded = false;
-    private static boolean useInventoryMenu = false;
     private static StartMode startMode = StartMode.UEBERSICHT;
 
     private MenuPreferences() {
-    }
-
-    /** Whether the main menu should open the inventory menu instead of the client-mod menu. */
-    public static boolean useInventoryMenu() {
-        ensureLoaded();
-        return useInventoryMenu;
-    }
-
-    public static void setUseInventoryMenu(boolean value) {
-        ensureLoaded();
-        useInventoryMenu = value;
-        save();
     }
 
     /** What a fresh menu open shows; see {@link StartMode}. */
@@ -92,7 +76,6 @@ public final class MenuPreferences {
             if (Files.isRegularFile(file)) {
                 Data data = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Data.class);
                 if (data != null) {
-                    useInventoryMenu = data.useInventoryMenu;
                     // Missing/unknown values (older config files) fall back to Übersicht.
                     startMode = StartMode.fromName(data.startMode);
                 }
@@ -107,7 +90,7 @@ public final class MenuPreferences {
             Path file = file();
             Path parent = file.getParent();
             if (parent != null) Files.createDirectories(parent);
-            Files.writeString(file, GSON.toJson(new Data(useInventoryMenu, startMode.name())), StandardCharsets.UTF_8);
+            Files.writeString(file, GSON.toJson(new Data(startMode.name())), StandardCharsets.UTF_8);
         } catch (Exception ignored) {
             // keep the in-memory value; never crash the menu
         }
@@ -119,13 +102,13 @@ public final class MenuPreferences {
         return new File(new File(gameDir, CONFIG_DIR), FILE_NAME).toPath();
     }
 
-    /** JSON document on disk. */
+    /** JSON document on disk. Older files may still carry a removed
+     *  {@code useInventoryMenu} key; Gson ignores unknown keys and the
+     *  next save rewrites the file without it. */
     private static final class Data {
-        boolean useInventoryMenu;
         String startMode;
 
-        Data(boolean useInventoryMenu, String startMode) {
-            this.useInventoryMenu = useInventoryMenu;
+        Data(String startMode) {
             this.startMode = startMode;
         }
     }

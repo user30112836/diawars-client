@@ -40,9 +40,9 @@ public class MenuImageScreen extends MenuBaseScreen {
 
     /**
      * The gallery always needs a way back to the client main menu. Callers
-     * that hand us a null parent (the upload dialog opened by command or
-     * from the inventory menu, or a menu_open without a current menu
-     * screen) would otherwise leave it with only the close button, because
+     * that hand us a null parent (the upload dialog opened by command, or
+     * a menu_open without a current menu screen) would otherwise leave it
+     * with only the close button, because
      * {@code addBackButton} adds the back arrow only when a parent exists.
      */
     private static Screen withMainParent(Screen parent) {

@@ -39,10 +39,10 @@ public final class MenuScreens {
         }
         Screen current = client.gui.screen();
         // A main/client open requested while no menu screen (or dialog on top
-        // of one) is shown is a fresh open from the game — key press, /menu,
-        // the inventory menu's Client-Menü button. Only those honor the
-        // start-mode preference; in-menu navigation (server answers to actions,
-        // returns from dialogs) keeps landing where it came from.
+        // of one) is shown is a fresh open from the game — key press or /menu.
+        // Only those honor the start-mode preference; in-menu navigation
+        // (server answers to actions, returns from dialogs) keeps landing
+        // where it came from.
         boolean freshMainOpen = ("main".equals(screen) || "client".equals(screen))
                 && !MenuStartLocation.isMenuScreen(current);
         Screen parent = null;
@@ -70,10 +70,6 @@ public final class MenuScreens {
                 parent = p;
             }
         }
-        if ("main".equals(screen) && MenuPreferences.useInventoryMenu() && requestInventoryMenu(client)) {
-            // Player prefers the inventory menu over the client-mod menu.
-            return;
-        }
         // `diawars:menu_open` with a dialog screen (`image_upload`, `report`, …)
         // opens the existing separate screen, routed, instead of a bespoke channel.
         if (isImageUpload(screen)) {
@@ -83,10 +79,6 @@ public final class MenuScreens {
         if (isReport(screen)) {
             openReport(client, parent, json);
             return;
-        }
-        if ("client".equals(screen)) {
-            // Explicitly switching to the client-mod menu clears the inventory preference.
-            MenuPreferences.setUseInventoryMenu(false);
         }
         if (freshMainOpen) {
             // Fresh open: resume the last screen of the session or land on the
@@ -136,20 +128,6 @@ public final class MenuScreens {
         return doc.has(key) && doc.get(key).isJsonPrimitive() ? doc.get(key).getAsString() : "";
     }
 
-    /**
-     * Asks the server to open the inventory main menu. Returns false when the
-     * request could not be sent, so the caller can fall back to the
-     * client-mod menu.
-     */
-    private static boolean requestInventoryMenu(Minecraft client) {
-        JsonObject action = new JsonObject();
-        action.addProperty("menu", "main");
-        action.addProperty("action", "inventory");
-        if (!MenuCache.action(action)) return false;
-        client.gui.setScreen(null);
-        return true;
-    }
-
     private static Screen create(String screen, String filter, Screen parent) {
         return switch (screen) {
             case "settings" -> new MenuSimpleScreen("settings", "", "Einstellungen", parent);
@@ -163,7 +141,6 @@ public final class MenuScreens {
             case "event_config" -> new MenuEventConfigScreen(parent);
             case "image" -> new MenuImageScreen(parent);
             case "leaderboard" -> new MenuLeaderboardScreen(parent);
-            case "editor" -> new MenuEditorScreen(filter == null || filter.isEmpty() ? "main" : filter, parent);
             default -> new MenuTabbedMainScreen(parent);
         };
     }
@@ -195,7 +172,6 @@ public final class MenuScreens {
             case "event_config" -> new MenuEventConfigScreen(parent);
             case "image" -> new MenuImageScreen(parent);
             case "leaderboard" -> new MenuLeaderboardScreen(parent);
-            case "editor" -> new MenuEditorScreen(filter == null || filter.isEmpty() ? "main" : filter, parent);
             case "main" -> new MenuTabbedMainScreen(parent);
             default -> new MenuSimpleScreen(screen, filter == null ? "" : filter, screen, parent);
         };

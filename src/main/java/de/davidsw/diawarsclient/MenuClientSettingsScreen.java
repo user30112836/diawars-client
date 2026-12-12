@@ -3,7 +3,6 @@ package de.davidsw.diawarsclient;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -14,13 +13,12 @@ import net.minecraft.network.chat.MutableComponent;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Client-side submenu for configuring the menu itself, in three groups:
- * "Öffnen" (inventory menu instead of the client-mod menu,
- * {@link MenuPreferences}), "Beim Öffnen" (what a fresh menu open shows —
- * all start modes visible as a compact grid, the selected one disabled
- * and described underneath), and "Menü-Taste" (the key that opens the
+ * Client-side submenu for configuring the menu itself, in two groups:
+ * "Beim Öffnen" (what a fresh menu open shows — all start modes visible
+ * as a compact grid, the selected one disabled and described underneath;
+ * {@link MenuPreferences}), and "Menü-Taste" (the key that opens the
  * menu, {@link MenuKeyBinding} — the same binding as in the vanilla
- * control settings). A guarded reset at the bottom restores all three
+ * control settings). A guarded reset at the bottom restores both
  * settings to their defaults. Persisted via {@link MenuPreferences} /
  * vanilla {@code options.txt} respectively.
  *
@@ -40,7 +38,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
     /** Ignore capture events right after arming (the arming click/release). */
     private static final long CAPTURE_GUARD_MILLIS = 250;
     /** Content height of the previous render; clamped against before layout. */
-    private static final int INITIAL_CONTENT_HEIGHT = 221;
+    private static final int INITIAL_CONTENT_HEIGHT = 180;
 
     private boolean listening;
     private long listeningSince;
@@ -98,12 +96,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
 
         int cy = 0;
 
-        // --- Öffnen: inventory menu instead of the client-mod menu ---
-        cy = addHeader(x, cy, w, top, bottom, "Öffnen");
-        cy = addInventoryCheckbox(x, cy, w, top, bottom);
-
         // --- Beim Öffnen: every start mode visible in a compact grid ---
-        cy += SECTION_GAP;
         cy = addHeader(x, cy, w, top, bottom, "Beim Öffnen");
         cy = addStartModeGrid(x, cy, w, top, bottom);
         cy = addNote(x, cy, w, top, bottom, MenuPreferences.startMode().description);
@@ -124,24 +117,6 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
 
         addBackButton(this.height - 34);
-    }
-
-    private int addInventoryCheckbox(int x, int cy, int w, int top, int bottom) {
-        int drawY = top + cy - scrollOffset;
-        if (visible(drawY, ROW_HEIGHT, top, bottom)) {
-            Checkbox box = Checkbox.builder(
-                            Component.literal(cut("Inventar-Menü verwenden", Math.max(0, w - 26))), this.font)
-                    .pos(x, drawY)
-                    .selected(MenuPreferences.useInventoryMenu())
-                    .maxWidth(Math.max(20, w))
-                    .onValueChange((b, selected) -> MenuPreferences.setUseInventoryMenu(selected))
-                    .build();
-            box.setTooltip(Tooltip.create(Component.literal(
-                    "Öffnet das Inventar-Menü statt das Client-Mod-Menü.\n"
-                            + "Zurück zum Client-Menü mit /menu client.")));
-            this.addRenderableWidget(box);
-        }
-        return cy + 24;
     }
 
     /** All start modes at once: two per row, the fifth spanning the full width. */
@@ -275,7 +250,6 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                             } else {
                                 resetArmed = false;
                                 listening = false;
-                                MenuPreferences.setUseInventoryMenu(false);
                                 MenuPreferences.setStartMode(MenuPreferences.StartMode.UEBERSICHT);
                                 MenuKeyBinding.resetToDefault();
                                 render();
@@ -285,17 +259,16 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                     .build();
             reset.active = !listening && (resetArmed || !isAllDefault());
             reset.setTooltip(Tooltip.create(Component.literal(
-                    "Inventar-Menü aus · Beim Öffnen: Übersicht · Taste: Standard\n"
+                    "Beim Öffnen: Übersicht · Taste: Standard\n"
                             + "Server-Einstellungen (Border, Sidebar, …) bleiben unberührt.")));
             this.addRenderableWidget(reset);
         }
         return cy + ROW_STRIDE;
     }
 
-    /** Whether all three settings are already at their defaults. */
+    /** Whether both settings are already at their defaults. */
     private boolean isAllDefault() {
-        return !MenuPreferences.useInventoryMenu()
-                && MenuPreferences.startMode() == MenuPreferences.StartMode.UEBERSICHT
+        return MenuPreferences.startMode() == MenuPreferences.StartMode.UEBERSICHT
                 && MenuKeyBinding.isDefault();
     }
 

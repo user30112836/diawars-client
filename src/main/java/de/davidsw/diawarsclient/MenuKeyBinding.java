@@ -110,9 +110,9 @@ public final class MenuKeyBinding {
     }
 
     /**
-     * Polls the binding once per client tick. Opens the main menu (honoring
-     * the inventory-menu preference through {@link MenuScreens}) on a fresh
-     * press while playing; only on servers where the Diawars handshake
+     * Polls the binding once per client tick. Opens the main menu through
+     * {@link MenuScreens} on a fresh press while playing; only on servers
+     * where the Diawars handshake
      * confirmed the plugin, like every other send path.
      */
     public static void tick(Minecraft client) {
