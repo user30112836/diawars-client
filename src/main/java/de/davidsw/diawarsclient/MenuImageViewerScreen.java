@@ -6,6 +6,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
@@ -122,12 +123,15 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                 int by = by0 + row * 24;
                 Component label = Component.literal(String.valueOf(no))
                         .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY);
-                this.addRenderableWidget(Button.builder(label, b -> {
+                Button partButton = Button.builder(label, b -> {
                     this.lastFeedback = null;
                     this.selected[index] = !this.selected[index];
                     b.setMessage(Component.literal(String.valueOf(partNo))
                             .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY));
-                }).bounds(bx, by, 20, 20).build());
+                }).bounds(bx, by, 20, 20).build();
+                partButton.setTooltip(Tooltip.create(Component.literal(
+                        "Teil " + partNo + " auswählen oder abwählen")));
+                this.addRenderableWidget(partButton);
             }
         }
 
@@ -184,10 +188,12 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         if (this.maximized) {
             this.minimizeButton = Button.builder(Component.literal(""), b -> toggleMaximized())
                     .bounds(maxX, maxY, iconSize, iconSize).build();
+            this.minimizeButton.setTooltip(Tooltip.create(Component.literal("Verkleinern")));
             this.addRenderableWidget(this.minimizeButton);
         } else {
             this.maximizeButton = Button.builder(Component.literal(""), b -> toggleMaximized())
                     .bounds(maxX, maxY, iconSize, iconSize).build();
+            this.maximizeButton.setTooltip(Tooltip.create(Component.literal("Vergrößern")));
             this.addRenderableWidget(this.maximizeButton);
         }
     }

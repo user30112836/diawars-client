@@ -2,6 +2,7 @@ package de.davidsw.diawarsclient;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -9,7 +10,10 @@ import net.minecraft.resources.Identifier;
 /**
  * Square button with the normal Minecraft button sprite and a custom
  * texture icon (centred, no text label). Keeps the button's click handling
- * and accessible label.
+ * and accessible label, and shows that label as a tooltip on hover (the
+ * icon alone usually doesn't say what the button does); callers can still
+ * override it with {@link #setTooltip}. The obvious back/close icons are
+ * the exception — {@link CloseButton} clears their tooltip again.
  */
 public final class IconButton extends Button {
     /** Texture edge length (square icon). */
@@ -24,6 +28,9 @@ public final class IconButton extends Button {
         super(x, y, width, height, message, press, DEFAULT_NARRATION);
         this.icon = icon;
         this.iconSize = iconSize;
+        if (message != null && !message.getString().isBlank()) {
+            this.setTooltip(Tooltip.create(message));
+        }
     }
 
     /** Square icon button; icon fills the button minus {@link #PAD}. */

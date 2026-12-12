@@ -52,7 +52,9 @@ public final class CloseButton {
         ensureRegistered();
         int screenW = screenWidth();
         int x = Math.max(MARGIN, screenW - SIZE - MARGIN);
-        return new IconButton(x, MARGIN, SIZE, Component.literal("Schließen"), press, CLOSE_ICON);
+        IconButton button = new IconButton(x, MARGIN, SIZE, Component.literal("Schließen"), press, CLOSE_ICON);
+        button.setTooltip(null); // obvious × icon: no tooltip (unlike other IconButtons)
+        return button;
     }
 
     /** Kept for callers: a close button (upper-right) that runs {@code press}. */
@@ -65,7 +67,9 @@ public final class CloseButton {
     /** Builds the upper-left back button that runs {@code press}. */
     public static Button createBack(Button.OnPress press) {
         ensureRegistered();
-        return new IconButton(MARGIN, MARGIN, SIZE, Component.literal("Zurück"), press, BACK_ICON);
+        IconButton button = new IconButton(MARGIN, MARGIN, SIZE, Component.literal("Zurück"), press, BACK_ICON);
+        button.setTooltip(null); // obvious ← icon: no tooltip (unlike other IconButtons)
+        return button;
     }
 
     // ---- helpers -------------------------------------------------------------

@@ -34,7 +34,7 @@ public final class VaultIcons {
         return Identifier.fromNamespaceAndPath(CloseButton.NAMESPACE, file);
     }
 
-    /** Builds a normal (vanilla-sprite) square button with the icon on top. */
+    /** Builds a normal (vanilla-sprite) square button with the icon on top; {@code label} shows as its tooltip. */
     public static IconButton create(int x, int y, Identifier icon, String label, Button.OnPress press) {
         ensureRegistered();
         return new IconButton(x, y, CloseButton.SIZE, Component.literal(label), press, icon);

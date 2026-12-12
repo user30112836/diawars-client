@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -101,10 +102,13 @@ public class MenuEditorScreen extends MenuBaseScreen {
                 JsonObject o = new JsonObject(); o.addProperty("menu","editor"); o.addProperty("action","toggle_hidden"); o.addProperty("menuId", menuId); o.addProperty("button", id); MenuCache.action(o);
             }).bounds(x + nameW + 2, y, hideW, 20).build());
 
-            // Slot nudge
-            this.addRenderableWidget(Button.builder(Component.literal("<>"), press -> {
+            // Slot nudge: select this button, then click another row to swap positions
+            Button slotButton = Button.builder(Component.literal("<>"), press -> {
                 selectedButton = id.equals(selectedButton) ? null : id; this.clearWidgets(); this.clearIcons(); render(d);
-            }).bounds(x + nameW + 2 + hideW + 2, y, slotW, 20).build());
+            }).bounds(x + nameW + 2 + hideW + 2, y, slotW, 20).build();
+            slotButton.setTooltip(Tooltip.create(Component.literal(
+                    "Auswählen – dann auf einen anderen Button klicken, um die Positionen zu tauschen")));
+            this.addRenderableWidget(slotButton);
             y += 22;
         }
 
