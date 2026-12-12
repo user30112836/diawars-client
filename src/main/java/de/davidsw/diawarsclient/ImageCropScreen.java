@@ -65,8 +65,6 @@ public class ImageCropScreen extends Screen {
     private boolean splitUploads;
     /** Toggle cycle state: 0 off, 1 preset 2×2, 2 preset 3×3, 3 free (steppers). */
     private int splitMode;
-    /** Last "Ganzes Bild" checkmark state shown on the button. */
-    private boolean wholeLabelShown;
     /** Gallery slot accounting for the split warning, -1 = unknown. */
     private int slotCount = -1;
     private int slotLimit;
@@ -109,7 +107,6 @@ public class ImageCropScreen extends Screen {
     private long snapGuideUntil;
 
     private Button confirmButton;
-    private Button wholeImageButton;
     private Button snapToggleButton;
     /** Snapping master switch (bottom-row toggle, default on, per screen). */
     private boolean snappingEnabled = true;
@@ -157,7 +154,7 @@ public class ImageCropScreen extends Screen {
         // Scale the two button rows down on narrow GUI widths (see UiFit):
         // 4:3/5:4 screens or large GUI scale make the GUI much narrower than
         // the 16:9 layout the fixed rows were designed for.
-        int[] bottom = UiFit.fit(new int[]{110, 110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
+        int[] bottom = UiFit.fit(new int[]{110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
         int[] split = UiFit.fit(new int[]{118, 132, 132}, 6, Math.max(1, this.width - 20), 40, 4);
 
         // The one line under the preview: selection measurements (or, during
@@ -178,12 +175,14 @@ public class ImageCropScreen extends Screen {
             this.addShapeButtons();
         }
 
-        // Bottom row: "Einrasten" toggle · "Ganzes Bild" · "Hochladen", centred.
+        // Bottom row: "Einrasten" toggle · "Hochladen", centred as a pair.
         // Resizing is done by dragging corners / mouse wheel / −/+ keys, and
-        // back navigation is the top-left back icon (plus ESC).
+        // back navigation is the top-left back icon (plus ESC). The whole
+        // frame is reached by dragging/snapping to the edges (split presets
+        // select it directly).
         int buttonWidth = bottom[0];
-        int gap = bottom[3];
-        int rowWidth = bottom[0] + bottom[1] + bottom[2] + gap * 2;
+        int gap = bottom[2];
+        int rowWidth = bottom[0] + bottom[1] + gap;
         int buttonX = (this.width - rowWidth) / 2;
         int buttonY = this.height - 30;
         this.snapToggleButton = Button.builder(Component.literal(snapToggleLabel()),
@@ -197,15 +196,9 @@ public class ImageCropScreen extends Screen {
         this.snapToggleButton.setTooltip(Tooltip.create(
                 Component.literal("Beim Ziehen an Kanten/Mitten einrasten")));
         this.addRenderableWidget(this.snapToggleButton);
-        this.wholeImageButton = Button.builder(Component.literal("Ganzes Bild"),
-                button -> this.fitWholeImage())
-                .bounds(buttonX + buttonWidth + gap, buttonY, bottom[1], 20).build();
-        this.wholeImageButton.setTooltip(Tooltip.create(Component.literal(
-                "Ganzes Bild inkl. transparentem Rand")));
-        this.addRenderableWidget(this.wholeImageButton);
         this.confirmButton = Button.builder(Component.literal("Hochladen"),
                 button -> this.onConfirm())
-                .bounds(buttonX + (buttonWidth + gap) * 2, buttonY, bottom[2], 20).build();
+                .bounds(buttonX + buttonWidth + gap, buttonY, bottom[1], 20).build();
         this.confirmButton.setTooltip(Tooltip.create(
                 Component.literal("Upload starten")));
         this.addRenderableWidget(this.confirmButton);
@@ -753,12 +746,10 @@ public class ImageCropScreen extends Screen {
             this.confirmButton.visible = false;
             if (this.splitButton != null) this.splitButton.active = false;
             this.setSteppersActive(false);
-            if (this.wholeImageButton != null) this.wholeImageButton.visible = false;
             if (this.snapToggleButton != null) this.snapToggleButton.visible = false;
             tickUpload();
             return;
         }
-        if (this.wholeImageButton != null) this.wholeImageButton.visible = true;
         if (this.snapToggleButton != null) this.snapToggleButton.visible = true;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = false;
         if (this.newUploadButton != null) this.newUploadButton.visible = false;
@@ -771,13 +762,6 @@ public class ImageCropScreen extends Screen {
         }
         this.setSteppersActive(ready);
         if (ready) {
-            boolean whole = this.splitUploads
-                    ? this.cellSize >= this.maxCellSide()
-                    : this.selW >= this.canvasSide;
-            if (whole != this.wholeLabelShown) {
-                this.wholeLabelShown = whole;
-                this.wholeImageButton.setMessage(Component.literal(whole ? "Ganzes Bild ✓" : "Ganzes Bild"));
-            }
             String info = this.currentInfoText();
             if (!info.equals(this.lastInfo)) {
                 this.lastInfo = info;
@@ -1637,22 +1621,6 @@ public class ImageCropScreen extends Screen {
             }
         }
         this.applyGridClamp();
-    }
-
-    /** Selects the whole canvas: the entire image plus transparent padding. */
-    private void fitWholeImage() {
-        if (this.previewTexture == null) {
-            return;
-        }
-        if (this.splitUploads) {
-            this.cellSize = maxCellSide();
-            this.applyShape();
-            return;
-        }
-        this.selW = this.canvasSide;
-        this.selH = this.canvasSide;
-        this.selX = 0;
-        this.selY = 0;
     }
 
     private void onConfirm() {
