@@ -59,6 +59,14 @@ public final class MenuKeyBinding {
         return mapping != null && mapping.isDefault();
     }
 
+    /** Display name of the default key (e.g. "Right Shift"). */
+    public static String defaultDisplayName() {
+        if (mapping == null) {
+            return "";
+        }
+        return mapping.getDefaultKey().getDisplayName().getString();
+    }
+
     /** Display name of the currently bound key (e.g. "Right Shift"). */
     public static String displayName() {
         if (mapping == null || mapping.isUnbound()) {

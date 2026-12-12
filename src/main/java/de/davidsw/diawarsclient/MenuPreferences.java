@@ -28,21 +28,19 @@ public final class MenuPreferences {
 
     /** What opening the menu fresh (key press, /menu, inventory "Client-Menü") shows. */
     public enum StartMode {
-        RESUME("Zuletzt geöffnet"),
-        UEBERSICHT("Übersicht"),
-        TRIGGER_TOGGLES("Trigger/Toggles"),
-        EINSTELLUNGEN("Einstellungen"),
-        WEITERES("Weiteres");
+        RESUME("Zuletzt geöffnet", "Zuletzt geöffnete Seite (nur diese Sitzung)"),
+        UEBERSICHT("Übersicht", "Startet immer auf der Übersicht (Standard)"),
+        TRIGGER_TOGGLES("Trigger/Toggles", "Startet immer auf Trigger/Toggles"),
+        EINSTELLUNGEN("Einstellungen", "Startet immer auf Einstellungen"),
+        WEITERES("Weiteres", "Startet immer auf Weiteres");
 
         public final String label;
+        /** One-line explanation shown under the start-mode choice. */
+        public final String description;
 
-        StartMode(String label) {
+        StartMode(String label, String description) {
             this.label = label;
-        }
-
-        public StartMode next() {
-            StartMode[] values = values();
-            return values[(ordinal() + 1) % values.length];
+            this.description = description;
         }
 
         static StartMode fromName(String name) {
