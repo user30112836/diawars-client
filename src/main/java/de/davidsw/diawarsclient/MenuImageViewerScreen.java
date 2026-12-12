@@ -167,14 +167,11 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
             this.addRenderableWidget(Button.builder(Component.literal("Umbenennen"), b -> rename())
                     .bounds(renameX + renameW + 8, renameY, 90, 20).build());
 
-            java.util.List<String[]> chosen = new java.util.ArrayList<>();
-            for (int i = 0; i < this.parts.length; i++) {
-                int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
-                if (no >= this.selected.length || this.selected[no]) chosen.add(this.parts[i]);
-            }
-            final String[][] chosenParts = chosen.toArray(new String[0][]);
+            // Compute the selection at press time: capturing it here at
+            // init() would send the initial full selection no matter how
+            // the toggle buttons were changed afterwards.
             this.addRenderableWidget(Button.builder(Component.literal("Erhalten"), b ->
-                    giveFiles(chosenParts))
+                    giveFiles(this.selectedParts()))
                     .bounds(controlsX + fieldW + 8, controlsY, buttonW, 20).build());
         }
         if (!this.maximized) { addBackButton(this.height - 34); } else { addCloseButton(); }
@@ -231,6 +228,16 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         MenuCache.action(o);
         // Optimistic: go back to gallery so refresh picks it up.
         if (this.minecraft != null) this.minecraft.gui.setScreen(this.parent);
+    }
+
+    /** Parts at their current toggle state, in array order. */
+    private String[][] selectedParts() {
+        java.util.List<String[]> chosen = new java.util.ArrayList<>();
+        for (int i = 0; i < this.parts.length; i++) {
+            int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+            if (no >= this.selected.length || this.selected[no]) chosen.add(this.parts[i]);
+        }
+        return chosen.toArray(new String[0][]);
     }
 
     private void giveFiles(String[][] files) {
