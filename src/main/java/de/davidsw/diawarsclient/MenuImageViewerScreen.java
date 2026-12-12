@@ -27,6 +27,9 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private String renameValue;
     private Button maximizeButton;
     private Button minimizeButton;
+    /** Poll timer + last receive error shown in the viewer (from the server). */
+    private int getErrorRefetchIn;
+    private String lastGetError;
 
     public MenuImageViewerScreen(String file, String label, int mapId, String[][] parts, int patternRows, int patternCols, Screen parent) {
         super(label.length() > 40 ? label.substring(0, 37) + "..." : label, parent);
@@ -117,6 +120,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                 Component label = Component.literal(String.valueOf(no))
                         .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY);
                 this.addRenderableWidget(Button.builder(label, b -> {
+                    this.lastGetError = null;
                     this.selected[index] = !this.selected[index];
                     b.setMessage(Component.literal(String.valueOf(partNo))
                             .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY));
@@ -188,6 +192,24 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         }
     }
 
+    /**
+     * Polls the gallery section so a failed receive (e.g. inventory full)
+     * shows here in the viewer instead of as a chat message. The server
+     * attaches the error to the next image section response, once.
+     */
+    @Override
+    public void tick() {
+        super.tick();
+        if (--this.getErrorRefetchIn <= 0) {
+            this.getErrorRefetchIn = 40;
+            MenuCache.fetch("image", "0");
+        }
+        JsonObject data = MenuCache.get("image", "0");
+        if (data != null && data.has("error") && data.get("error").isJsonPrimitive()) {
+            this.lastGetError = data.get("error").getAsString();
+        }
+    }
+
     private void toggleMaximized() {
         this.maximized = !this.maximized;
         this.init();
@@ -210,6 +232,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     }
 
     private void giveFiles(String[][] files) {
+        this.lastGetError = null;
         if (files.length == 0) return;
         int count = 1;
         try { count = Integer.parseInt(this.countValue); } catch (Exception ignored) { }
@@ -265,6 +288,16 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         }
         if (!this.maximized) e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
                 this.width / 2, this.height - (this.parts.length > 1 ? 104 : 98), 0xFFAAAAAA);
+        if (this.lastGetError != null) {
+            String err = this.lastGetError;
+            int errMaxW = Math.max(10, this.width - 40);
+            if (this.font.width(err) > errMaxW) {
+                err = this.font.plainSubstrByWidth(err, Math.max(1, errMaxW - this.font.width("…"))) + "…";
+            }
+            int errY = this.maximized ? this.height - 58 : this.height - 118;
+            e.centeredText(this.font, Component.literal(err).withStyle(ChatFormatting.RED),
+                    this.width / 2, errY, 0xFFFFFFFF);
+        }
     }
 
     private void renderSingle(GuiGraphicsExtractor e, String[] part, int areaTop, int maxW, int maxH) {
