@@ -63,7 +63,7 @@ public class ImageCropScreen extends Screen {
     private ImageUploadScreen uploadScreen;
     /** Split mode: the selection yields a rows×cols grid of images. */
     private boolean splitUploads;
-    /** Toggle cycle state: 0 off, 1 preset 2×2, 2 preset 3×3, 3 free (steppers). */
+    /** Toggle cycle state: 0 off, 1 Gesamt (locked full frame), 2 Bereich (free). */
     private int splitMode;
     /** Gallery slot accounting for the split warning, -1 = unknown. */
     private int slotCount = -1;
@@ -90,7 +90,7 @@ public class ImageCropScreen extends Screen {
     /** Split mode: side of every square cell (selW = cellSize·cols etc.). */
     private int cellSize;
     private boolean dragging;
-    /** Handle being dragged: 0 none/move, 1–4 corners (cell), 5 right edge (columns), 6 bottom edge (rows). */
+    /** Corner being resized while dragging: 0 none/move, 1 TL, 2 TR, 3 BL, 4 BR. */
     private int dragCorner;
     /** Grab-point state for corner drags (projection, see resizeFromCorner). */
     private double dragStartX;
@@ -166,7 +166,7 @@ public class ImageCropScreen extends Screen {
         this.splitButton = Button.builder(Component.literal(splitToggleLabel()),
                 button -> this.onSplitToggle()).bounds(20, this.height - 60, split[0], 20).build();
         this.splitButton.setTooltip(Tooltip.create(Component.literal(
-                "Aus → 2×2 → 3×3 → Frei")));
+                "Aus → Gesamt → Bereich")));
         this.addRenderableWidget(this.splitButton);
         this.rowsX = 20 + split[0] + split[3];
         this.colsX = this.rowsX + split[1] + split[3];
@@ -300,10 +300,8 @@ public class ImageCropScreen extends Screen {
     }
 
     /**
-     * Handle under the cursor in screen coords: 0 none, 1 TL, 2 TR, 3 BL,
-     * 4 BR (resize cell), 5 right midpoint (columns), 6 bottom midpoint
-     * (rows). Hit radius follows the drawn handle (a few px), generous.
-     * Corners win over midpoints when both are near (tiny selections).
+     * Corner under the cursor in screen coords: 0 none, 1 TL, 2 TR, 3 BL, 4 BR.
+     * Hit radius follows the drawn handle (a few px), a bit generous.
      */
     private int dragCornerAt(double mouseX, double mouseY) {
         if (this.previewTexture == null) {
@@ -323,67 +321,7 @@ public class ImageCropScreen extends Screen {
                 return i + 1;
             }
         }
-        if (this.splitUploads) {
-            int midX = (sx0 + sx1) / 2;
-            int midY = (sy0 + sy1) / 2;
-            if (Math.abs(mouseX - sx1) <= 9 && Math.abs(mouseY - midY) <= 9) {
-                return 5;
-            }
-            if (Math.abs(mouseX - midX) <= 9 && Math.abs(mouseY - sy1) <= 9) {
-                return 6;
-            }
-        }
         return 0;
-    }
-
-    /**
-     * Right-edge drag (split): the column count follows the dragged edge
-     * in whole cells, anchored at the selection's left edge. The cell size
-     * itself is unchanged (unless the new frame's cover cell is smaller).
-     */
-    private void resizeEdgeCols(double canvasX) {
-        if (!this.splitUploads || this.dragStartCell <= 0) {
-            return;
-        }
-        int cols = clamp((int) Math.round((canvasX - this.dragAnchorX) / (double) this.dragStartCell),
-                1, ImageUploader.MAX_GRID);
-        if (cols == this.gridCols) {
-            return;
-        }
-        this.gridCols = cols;
-        this.noteGridEditedManually();
-        this.refreshShapeLabels();
-        this.applyShape();
-        this.selX = this.dragAnchorX;
-        this.clampSelectionPos();
-    }
-
-    /** Bottom-edge drag (split): row count counterpart of resizeEdgeCols. */
-    private void resizeEdgeRows(double canvasY) {
-        if (!this.splitUploads || this.dragStartCell <= 0) {
-            return;
-        }
-        int rows = clamp((int) Math.round((canvasY - this.dragAnchorY) / (double) this.dragStartCell),
-                1, ImageUploader.MAX_GRID);
-        if (rows == this.gridRows) {
-            return;
-        }
-        this.gridRows = rows;
-        this.noteGridEditedManually();
-        this.refreshShapeLabels();
-        this.applyShape();
-        this.selY = this.dragAnchorY;
-        this.clampSelectionPos();
-    }
-
-    /** Manual grid edits leave a preset toggle state for "Frei". */
-    private void noteGridEditedManually() {
-        if (this.splitMode == 1 || this.splitMode == 2) {
-            this.splitMode = 3;
-            if (this.splitButton != null) {
-                this.splitButton.setMessage(Component.literal(splitToggleLabel()));
-            }
-        }
     }
 
     /**
@@ -846,7 +784,7 @@ public class ImageCropScreen extends Screen {
     private String currentInfoText() {
         if (this.splitUploads) {
             int count = this.gridRows * this.gridCols;
-            String text = this.gridRows + "×" + this.gridCols + " → " + count
+            String text = (this.splitLocked() ? "Gesamt · " : "") + this.gridRows + "×" + this.gridCols + " → " + count
                     + " Bilder · Zelle " + this.cellSize + "×" + this.cellSize;
             if (this.slotLimit > 0 && this.slotCount >= 0) {
                 int free = this.slotLimit - this.slotCount;
@@ -1104,9 +1042,8 @@ public class ImageCropScreen extends Screen {
         extractor.outline(sx0, sy0, sx1 - sx0, sy1 - sy0, 0xFFFFFFFF);
 
         // Corner resize handles (draggable; highlighted under the cursor).
-        // In split mode the right/bottom midpoint handles additionally
-        // change the column/row count when dragged (codes 5/6).
-        if (!this.uploadActive) {
+        // Hidden in locked Gesamt mode, where nothing can be dragged.
+        if (!this.uploadActive && !this.splitLocked()) {
             int hoveredCorner = this.dragCornerAt(mouseX, mouseY);
             int[][] corners = {{sx0, sy0}, {sx1, sy0}, {sx0, sy1}, {sx1, sy1}};
             for (int i = 0; i < corners.length; i++) {
@@ -1115,16 +1052,6 @@ public class ImageCropScreen extends Screen {
                 int half = hoveredCorner == i + 1 ? 4 : 3;
                 int color = hoveredCorner == i + 1 ? 0xFFFFFF55 : 0xFFFFFFFF;
                 extractor.fill(cx - half, cy - half, cx + half, cy + half, color);
-            }
-            if (this.splitUploads) {
-                int[][] edges = {{sx1, (sy0 + sy1) / 2}, {(sx0 + sx1) / 2, sy1}};
-                for (int i = 0; i < edges.length; i++) {
-                    int cx = edges[i][0];
-                    int cy = edges[i][1];
-                    int half = hoveredCorner == i + 5 ? 4 : 3;
-                    int color = hoveredCorner == i + 5 ? 0xFFFFFF55 : 0xFFFFFFFF;
-                    extractor.fill(cx - half, cy - half, cx + half, cy + half, color);
-                }
             }
         }
         // Canvas border marks the bounds of the (square) upload.
@@ -1237,7 +1164,8 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClicked) {
-        if (event.button() == 0 && this.previewTexture != null && !this.uploadActive) {
+        if (event.button() == 0 && this.previewTexture != null && !this.uploadActive
+                && !this.splitLocked()) {
             // Corners first (also a few px outside the preview edge, where
             // the right/bottom handles of a full-size selection sit).
             this.dragCorner = this.dragCornerAt(event.x(), event.y());
@@ -1249,15 +1177,10 @@ public class ImageCropScreen extends Screen {
                     this.dragStartY = canvasY;
                     this.dragStartSelW = this.selW;
                     this.dragStartCell = this.cellSize;
-                    // Edge drags (5/6) anchor at the left/top edge instead.
-                    this.dragAnchorX = this.dragCorner == 5
-                            ? this.selX
-                            : (this.dragCorner == 2 || this.dragCorner == 4)
-                                    ? this.selX : this.selX + this.selW;
-                    this.dragAnchorY = this.dragCorner == 6
-                            ? this.selY
-                            : (this.dragCorner == 3 || this.dragCorner == 4)
-                                    ? this.selY : this.selY + this.selH;
+                    this.dragAnchorX = (this.dragCorner == 2 || this.dragCorner == 4)
+                            ? this.selX : this.selX + this.selW;
+                    this.dragAnchorY = (this.dragCorner == 3 || this.dragCorner == 4)
+                            ? this.selY : this.selY + this.selH;
                 } else {
                     if (canvasX < this.selX || canvasX >= this.selX + this.selW
                             || canvasY < this.selY || canvasY >= this.selY + this.selH) {
@@ -1275,11 +1198,7 @@ public class ImageCropScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (this.dragging && this.previewTexture != null) {
-            if (this.dragCorner == 5) {
-                this.resizeEdgeCols(this.canvasMouseX(event.x()));
-            } else if (this.dragCorner == 6) {
-                this.resizeEdgeRows(this.canvasMouseY(event.y()));
-            } else if (this.dragCorner != 0) {
+            if (this.dragCorner != 0) {
                 this.resizeFromCorner(this.dragCorner,
                         this.canvasMouseX(event.x()), this.canvasMouseY(event.y()));
             } else {
@@ -1307,7 +1226,8 @@ public class ImageCropScreen extends Screen {
         // is no scrollable content here); requiring the cursor over the
         // preview made wheel-resizing feel dead at full-size selections
         // whose preview does not cover the whole window.
-        if (this.previewTexture != null && scrollY != 0.0 && !this.uploadActive) {
+        if (this.previewTexture != null && scrollY != 0.0 && !this.uploadActive
+                && !this.splitLocked()) {
             this.resizeBy(scrollY > 0 ? 1 : -1, true);
             return true;
         }
@@ -1338,6 +1258,11 @@ public class ImageCropScreen extends Screen {
                     default -> {
                     }
                 }
+            }
+            if (this.splitLocked()) {
+                // Gesamt: selection is locked to the whole frame; only the
+                // Zeilen/Spalten steppers (and Alt+arrows above) change it.
+                return true;
             }
             int step = event.hasShiftDown() ? 10 : 1;
             switch (event.key()) {
@@ -1387,7 +1312,7 @@ public class ImageCropScreen extends Screen {
      * wheel/keyboard resizing unsnapped, which reads as "no snapping").
      */
     private void resizeBy(int dir, boolean fine) {
-        if (this.previewTexture == null) {
+        if (this.previewTexture == null || this.splitLocked()) {
             return;
         }
         this.snapGuideX = null;
@@ -1559,11 +1484,15 @@ public class ImageCropScreen extends Screen {
 
     private String splitToggleLabel() {
         return switch (this.splitMode) {
-            case 1 -> "Aufteilen: 2×2";
-            case 2 -> "Aufteilen: 3×3";
-            case 3 -> "Aufteilen: Frei";
+            case 1 -> "Aufteilen: Gesamt";
+            case 2 -> "Aufteilen: Bereich";
             default -> "Aufteilen: Aus";
         };
+    }
+
+    /** Locked Gesamt mode: grid always covers the whole image; no move/resize. */
+    private boolean splitLocked() {
+        return this.splitUploads && this.splitMode == 1;
     }
 
     /** Refreshes the Zeilen/Spalten stepper value labels. */
@@ -1642,29 +1571,23 @@ public class ImageCropScreen extends Screen {
     }
 
     /**
-     * Toggle cycle: Aus → 2×2 → 3×3 → Frei → Aus. The presets select the
-     * grid shape and the full frame in one click; "Frei" keeps whatever the
-     * steppers/wheel set. Manual stepper use also lands in "Frei".
+     * Toggle cycle: Aus → Gesamt → Bereich. Gesamt locks the grid frame to
+     * the whole image (only Zeilen/Spalten change it); Bereich is the free
+     * sub-area split (slide inside the frame, resize the cell). Entering
+     * Bereich from Gesamt keeps the full frame until the user resizes.
      */
     private void onSplitToggle() {
-        int next = (this.splitMode + 1) % 4;
+        int next = (this.splitMode + 1) % 3;
         this.splitMode = next;
         this.splitUploads = next != 0;
         if (this.splitButton != null) {
             this.splitButton.setMessage(Component.literal(splitToggleLabel()));
         }
         if (this.splitUploads) {
-            if (next == 1) {
-                this.gridRows = 2;
-                this.gridCols = 2;
-            } else if (next == 2) {
-                this.gridRows = 3;
-                this.gridCols = 3;
-            }
             this.refreshShapeLabels();
             this.addShapeButtons();
-            if (next == 1 || next == 2) {
-                // Presets cover the whole image (full grid frame).
+            if (next == 1) {
+                // Gesamt: whole image (full grid frame), locked.
                 this.cellSize = this.maxCellSide();
             }
             this.applyShape();
@@ -1689,7 +1612,10 @@ public class ImageCropScreen extends Screen {
         return "Spalten: " + this.gridCols;
     }
 
-    /** Stepper: clamped to 1..MAX_GRID (no wrap-around). Manual use switches a preset to "Frei". */
+    /**
+     * Stepper: clamped to 1..MAX_GRID (no wrap-around). In Gesamt mode the
+     * cell follows the shape so the frame always covers the whole image.
+     */
     private void onShapeDelta(boolean rows, int delta) {
         if (rows) {
             this.gridRows = clamp(this.gridRows + delta, 1, ImageUploader.MAX_GRID);
@@ -1697,8 +1623,12 @@ public class ImageCropScreen extends Screen {
             this.gridCols = clamp(this.gridCols + delta, 1, ImageUploader.MAX_GRID);
         }
         this.refreshShapeLabels();
-        this.noteGridEditedManually();
-        this.applyGridClamp();
+        if (this.splitMode == 1) {
+            this.cellSize = this.maxCellSide();
+            this.applyShape();
+        } else {
+            this.applyGridClamp();
+        }
     }
 
     private void onConfirm() {
