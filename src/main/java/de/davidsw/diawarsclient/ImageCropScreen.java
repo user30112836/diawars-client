@@ -1749,9 +1749,12 @@ public class ImageCropScreen extends Screen {
         this.emptyPanelH = 92;
         this.emptyPanelX = (this.width - this.emptyPanelW) / 2;
         this.emptyPanelY = Math.max(36, (this.height - this.emptyPanelH) / 2);
-        int x = this.emptyPanelX + 12;
         int contentW = this.emptyPanelW - 24;
         int[] pair = UiFit.fit(new int[]{110, 110}, 8, contentW, 30, 2);
+        // Center the button row in the panel (UiFit only shrinks on overflow;
+        // a row narrower than the panel would otherwise sit at the left pad).
+        int rowTotal = pair[0] + pair[1] + pair[2];
+        int x = this.emptyPanelX + (this.emptyPanelW - rowTotal) / 2;
         int buttonsY = this.emptyPanelY + this.emptyPanelH - 30;
         this.emptyCancelButton = Button.builder(Component.literal("Abbrechen"),
                 button -> this.closeEmptyConfirm())
