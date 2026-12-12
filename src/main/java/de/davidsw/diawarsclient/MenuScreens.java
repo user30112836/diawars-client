@@ -50,6 +50,26 @@ public final class MenuScreens {
             // Keep navigation stack when moving between menu screens.
             parent = base;
         }
+        if (isVaultDestination(screen)) {
+            // A vault/vault_select open over a vault detail is the server
+            // reopening the vault entry point after leaving/releasing that
+            // vault (the confirm dialog has already returned to the now-stale
+            // detail). Replace the whole vault visit in the history instead of
+            // pushing the destination on top of it: skip the stale detail, its
+            // selector and any nested vault screens so back goes straight to
+            // the screen before the vault flow (usually the main menu) rather
+            // than a "Kein Zugriff" detail or a duplicate selector. Opens from
+            // the main menu are unaffected (current is not a vault detail).
+            Screen cursor = current instanceof MenuVaultConfirmScreen
+                ? ((MenuBaseScreen) current).parent : current;
+            if (cursor instanceof MenuVaultScreen) {
+                Screen p = ((MenuBaseScreen) cursor).parent;
+                while (p instanceof MenuVaultScreen || p instanceof MenuVaultSelectScreen) {
+                    p = ((MenuBaseScreen) p).parent;
+                }
+                parent = p;
+            }
+        }
         if ("main".equals(screen) && MenuPreferences.useInventoryMenu() && requestInventoryMenu(client)) {
             // Player prefers the inventory menu over the client-mod menu.
             return;
@@ -76,6 +96,10 @@ public final class MenuScreens {
         }
         Screen targetScreen = create(screen, target, parent);
         client.gui.setScreen(targetScreen);
+    }
+
+    private static boolean isVaultDestination(String screen) {
+        return "vault".equals(screen) || "vault_select".equals(screen);
     }
 
     private static boolean isReport(String screen) {
