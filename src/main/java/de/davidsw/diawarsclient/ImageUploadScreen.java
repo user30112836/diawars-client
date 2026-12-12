@@ -596,9 +596,12 @@ public class ImageUploadScreen extends Screen {
         this.statusLine.setMessage(this.clipped(text).withStyle(color));
     }
 
-    /** Shortens the folder label from the front so it fits the screen width. */
+    /** Shortens the folder label from the front so it fits its widget width. */
     private String shortenFolderText(String text) {
-        int maxWidth = this.width - 40;
+        // The label widget stops short of the refresh icon button on its
+        // right; shortening to the full screen width let long paths render
+        // underneath that button.
+        int maxWidth = this.folderLabel != null ? this.folderLabel.getWidth() : this.width - 68;
         if (this.font.width(text) <= maxWidth) {
             return text;
         }
