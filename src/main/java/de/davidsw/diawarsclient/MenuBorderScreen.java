@@ -30,8 +30,13 @@ import java.util.Locale;
  * "Abstand" is the step width in blocks: 1 = solid wall, 8 = sparse.
  *
  * <p>Layout mirrors {@link MenuScoreboardScreen}: two columns (controls +
- * preview) when the GUI is wide enough, stacked on narrow GUIs, scrolling
- * when the height is short. All widths derive from {@code this.width}.
+ * preview) when the GUI is wide enough, or when a stacked strip would not
+ * fit the height; stacked (preview pinned as a fixed strip at the top) on
+ * narrow, tall GUIs where both fit without scrolling. The stacked preview
+ * is narrower than the controls and centred over them instead of spanning
+ * the whole GUI. The preview never scrolls away; only the controls scroll,
+ * clipped to the area below/beside it, when the height is short. All widths
+ * derive from {@code this.width}.
  */
 public class MenuBorderScreen extends MenuBaseScreen {
     private static final int ROW_HEIGHT = 20;
@@ -64,6 +69,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
     private int previewX = -1;
     private int previewY = -1;
     private int previewW = 0;
+    private int previewH = PREVIEW_H;
 
     public MenuBorderScreen(Screen parent) {
         super("Border-Einstellungen", parent);
@@ -172,34 +178,53 @@ public class MenuBorderScreen extends MenuBaseScreen {
         int[] limits = readLimits(d); // [distMin, distMax, densityMin, densityMax, amountMin, amountMax]
 
         int availW = Math.max(1, this.width - margin * 2);
-        boolean twoCol = availW >= 430;
-        int previewWidth = twoCol ? 164 : Math.min(280, availW);
-        int controlW = twoCol ? Math.max(140, Math.min(280, availW - previewWidth - 14)) : Math.min(280, availW);
-        int totalW = twoCol ? controlW + 14 + previewWidth : controlW;
-        int controlX = (this.width - totalW) / 2;
-        int previewColumnX = twoCol ? controlX + controlW + 14 : controlX;
-        this.previewW = previewWidth;
-
         int top = 34;
-        // The preview is pinned and never scrolls away: two-column it sits
-        // beside the controls, stacked it occupies a fixed strip at the top
-        // and the controls scroll in the area below it.
-        this.previewX = previewColumnX;
-        this.previewY = top;
-        int controlTop = twoCol ? top : top + PREVIEW_H + 8;
-        int bottom = Math.max(controlTop + 20, this.height - 12);
-        int viewH = bottom - controlTop;
         int contentH = HEADER_HEIGHT + 26
                 + HEADER_HEIGHT + ROW_STRIDE * 3
                 + (enabled && !isRedstone ? 12 : 0)
                 + HEADER_HEIGHT + ROW_STRIDE * 3
                 + 26 + ROW_HEIGHT;
+        // Stacked only when the preview strip plus the controls fit the
+        // height (tall, narrow GUIs); on short GUIs a squeezed two-column
+        // layout keeps the controls on screen instead of pushing them
+        // into/behind a full-width preview strip.
+        boolean stackedFits = top + PREVIEW_H + 8 + contentH <= this.height - 12;
+        boolean twoCol = availW >= 430 || (!stackedFits && availW >= 300);
+        // Stacked keeps a narrower-than-controls width (220 rather than the
+        // scoreboard screen's 184: the border preview lines are longer).
+        int previewWidth = twoCol
+                ? Math.min(164, Math.max(124, availW * 2 / 5))
+                : Math.min(220, availW);
+        int controlW = twoCol ? Math.max(140, Math.min(280, availW - previewWidth - 14)) : Math.min(280, availW);
+        int totalW = twoCol ? controlW + 14 + previewWidth : controlW;
+        int controlX = (this.width - totalW) / 2;
+        int previewColumnX = twoCol ? controlX + controlW + 14
+                : controlX + Math.max(0, (controlW - previewWidth) / 2);
+        this.previewW = previewWidth;
+        int usableH = Math.max(40, this.height - 12 - top);
+        // Stacked on a short screen: cap the strip (the schematic wall
+        // shrinks, the text lines drop) so the controls keep a usable
+        // area below it.
+        this.previewH = twoCol
+                ? Math.min(PREVIEW_H, Math.max(48, usableH))
+                : Math.min(PREVIEW_H, stackedFits ? PREVIEW_H : Math.max(48, usableH * 2 / 5));
+
+        // The preview is pinned and never scrolls away: two-column it sits
+        // beside the controls, stacked it occupies a fixed strip at the top
+        // and the controls scroll in the area below it.
+        this.previewX = previewColumnX;
+        this.previewY = top;
+        int controlTop = twoCol ? top : top + this.previewH + 8;
+        int bottom = Math.max(controlTop + 20, this.height - 12);
+        int viewH = bottom - controlTop;
         maxScroll = Math.max(0, contentH - viewH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
         int y = maxScroll == 0 ? controlTop + (viewH - contentH) / 2 : controlTop - scrollOffset;
 
         // --- Master switch ---
-        addHeader(controlX, y, controlW, "Allgemein");
+        if (visible(y, HEADER_HEIGHT, controlTop, bottom)) {
+            addHeader(controlX, y, controlW, "Allgemein");
+        }
         y += HEADER_HEIGHT;
         if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addCheckbox(controlX, y, controlW, "Border anzeigen",
@@ -215,7 +240,9 @@ public class MenuBorderScreen extends MenuBaseScreen {
         y += 26;
 
         // --- Appearance ---
-        addHeader(controlX, y, controlW, "Darstellung");
+        if (visible(y, HEADER_HEIGHT, controlTop, bottom)) {
+            addHeader(controlX, y, controlW, "Darstellung");
+        }
         y += HEADER_HEIGHT;
         if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addCycler(controlX, y, controlW, "Partikel",
@@ -254,7 +281,9 @@ public class MenuBorderScreen extends MenuBaseScreen {
         }
 
         // --- Visibility ---
-        addHeader(controlX, y, controlW, "Sichtbarkeit");
+        if (visible(y, HEADER_HEIGHT, controlTop, bottom)) {
+            addHeader(controlX, y, controlW, "Sichtbarkeit");
+        }
         y += HEADER_HEIGHT;
         if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
             addDistanceSlider(controlX, y, controlW, getInt(d, "renderDistance", 32),
@@ -262,7 +291,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
         }
         y += ROW_STRIDE;
         if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
-            addStepper(controlX, y, controlW, "Abstand h",
+            addStepper(controlX, y, controlW, "Abstand horizontal",
                     String.valueOf(getInt(d, "densityHorizontal", 2)),
                     "Schrittweite in Blöcken entlang der Wand:\n1 = dichte Wand, 8 = lückenhaft.",
                     "density_h", "densityHorizontal", getInt(d, "densityHorizontal", 2),
@@ -270,7 +299,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
         }
         y += ROW_STRIDE;
         if (visible(y, ROW_HEIGHT, controlTop, bottom)) {
-            addStepper(controlX, y, controlW, "Abstand v",
+            addStepper(controlX, y, controlW, "Abstand vertikal",
                     String.valueOf(getInt(d, "densityVertical", 3)),
                     "Schrittweite in Blöcken in der Höhe:\n1 = dichte Wand, 8 = lückenhaft.",
                     "density_v", "densityVertical", getInt(d, "densityVertical", 3),
@@ -560,7 +589,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
         int x1 = this.previewX;
         int y1 = this.previewY;
         int x2 = x1 + this.previewW;
-        int y2 = y1 + PREVIEW_H;
+        int y2 = y1 + this.previewH;
         e.fill(x1, y1, x2, y2, 0xB0000000);
         e.fill(x1, y1, x2, y1 + 1, 0xFF555555);
         e.fill(x1, y2 - 1, x2, y2, 0xFF555555);
@@ -587,7 +616,11 @@ public class MenuBorderScreen extends MenuBaseScreen {
         int wallX = x1 + 8;
         int wallY = y1 + 20;
         int wallW = this.previewW - 16;
-        int wallH = 52;
+        // Full height: 52px wall + both text lines. Shorter (capped) boxes
+        // shrink the wall; below 60px the text lines are dropped entirely.
+        int wallH = this.previewH >= 60
+                ? Math.max(8, Math.min(52, this.previewH - 52))
+                : Math.max(4, this.previewH - 24);
         e.fill(wallX, wallY, wallX + wallW, wallY + wallH, 0xFF1A1A1A);
         int argb = isRedstone ? colorArgb(color) : particleArgb(particle);
         int dot = amount <= 1 ? 2 : amount <= 3 ? 3 : 4;
@@ -599,15 +632,18 @@ public class MenuBorderScreen extends MenuBaseScreen {
             }
         }
 
+        if (this.previewH < 60) {
+            return;
+        }
         int maxW = this.previewW - 16;
         String line1 = "Partikel: " + particleLabel(particle)
                 + (isRedstone ? " · " + colorLabel(color) : "");
-        String line2 = "Abstand h/v: " + dh + "/" + dv + " · Menge: " + amount
+        String line2 = "Abstand horiz./vert.: " + dh + "/" + dv + " · Menge: " + amount
                 + " · Sichtweite: " + getInt(d, "renderDistance", 32);
         e.text(this.font, Component.literal(cut(line1, maxW)).withStyle(ChatFormatting.GRAY),
-                x1 + 8, y1 + 78, 0xFFAAAAAA);
+                x1 + 8, y2 - 26, 0xFFAAAAAA);
         e.text(this.font, Component.literal(cut(line2, maxW)).withStyle(ChatFormatting.GRAY),
-                x1 + 8, y1 + 89, 0xFFAAAAAA);
+                x1 + 8, y2 - 15, 0xFFAAAAAA);
     }
 
     // --- Sending -------------------------------------------------------------
@@ -707,8 +743,11 @@ public class MenuBorderScreen extends MenuBaseScreen {
         return 0;
     }
 
+    /** Only fully-inside rows become widgets: partially scrolled-out rows
+     *  must not slide under the pinned preview (or off the bottom edge)
+     *  where they would peek out beside it and stay clickable while hidden. */
     private static boolean visible(int y, int h, int top, int bottom) {
-        return y + h >= top && y <= bottom;
+        return y >= top && y + h <= bottom;
     }
 
     private static String particleLabel(String type) {
