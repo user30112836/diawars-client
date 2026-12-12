@@ -56,8 +56,17 @@ public class ImageCropScreen extends Screen {
     private String uploadError;
     private Button backToMenuButton;
     private Button newUploadButton;
-    private Button retryButton;
     private Button cancelButton;
+    /** Fully-transparent-cells confirmation dialog (split uploads only). */
+    private boolean emptyConfirmOpen;
+    private boolean emptyConfirmBypass;
+    private int emptyCellCount;
+    private Button emptyCancelButton;
+    private Button emptyOkButton;
+    private int emptyPanelX;
+    private int emptyPanelY;
+    private int emptyPanelW;
+    private int emptyPanelH;
     private Button retryLoadButton;
     /** Picker instance to return to (preserves its folder/path/name state). */
     private ImageUploadScreen uploadScreen;
@@ -228,7 +237,9 @@ public class ImageCropScreen extends Screen {
         this.addRenderableWidget(this.retryLoadButton);
 
         // Upload-finished actions, shown inside the still-open dialog: a
-        // centered pair (retry / new upload) next to the back-to-list button.
+        // centered pair (new upload) next to the back-to-list button. Failed
+        // uploads return to editing instead (see tickUpload), so there is
+        // no retry button — "Hochladen" is the retry.
         int[] pair = UiFit.fit(new int[]{130, 110}, 8, Math.max(1, this.width - 20), 30, 4);
         int pairX = (this.width - (pair[0] + pair[1] + pair[2])) / 2;
         this.backToMenuButton = Button.builder(Component.literal("Zur Bildliste"),
@@ -241,18 +252,12 @@ public class ImageCropScreen extends Screen {
                 .bounds(pairX + pair[0] + pair[2], buttonY, pair[1], 20).build();
         this.newUploadButton.visible = false;
         this.addRenderableWidget(this.newUploadButton);
-        this.retryButton = Button.builder(Component.literal("Erneut versuchen"),
-                button -> this.onRetry())
-                .bounds(pairX + pair[0] + pair[2], buttonY, pair[1], 20).build();
-        this.retryButton.setTooltip(Tooltip.create(
-                Component.literal("Gleiche Auswahl erneut senden")));
-        this.retryButton.visible = false;
-        this.addRenderableWidget(this.retryButton);
         this.cancelButton = Button.builder(Component.literal("Abbrechen"),
                 button -> this.onCancelUpload())
                 .bounds(pairX, buttonY, pair[0], 20).build();
         this.cancelButton.visible = false;
         this.addRenderableWidget(this.cancelButton);
+        this.createEmptyConfirmWidgets();
     }
 
     /**
@@ -765,7 +770,6 @@ public class ImageCropScreen extends Screen {
         if (this.snapToggleButton != null) this.snapToggleButton.visible = true;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = false;
         if (this.newUploadButton != null) this.newUploadButton.visible = false;
-        if (this.retryButton != null) this.retryButton.visible = false;
         if (this.cancelButton != null) this.cancelButton.visible = false;
         this.confirmButton.visible = true;
         this.confirmButton.active = ready && !this.uploadActive;
@@ -776,6 +780,10 @@ public class ImageCropScreen extends Screen {
         if (ready) {
             String info = this.currentInfoText();
             if (!info.equals(this.lastInfo)) {
+                // Selection/grid changed since a failure: clear the error.
+                // (While unchanged, lastInfo holds the measurements from
+                // failure time, so the error text stays visible.)
+                this.uploadError = null;
                 this.lastInfo = info;
                 this.setInfo(this.slotShortage()
                         ? this.clippedText(info).withStyle(ChatFormatting.RED)
@@ -843,25 +851,29 @@ public class ImageCropScreen extends Screen {
     }
 
     private void tickUpload() {
-        if (this.uploadDone) {
-            // still show final choice; error/completion text already set
-        } else {
-            String offerError = ImageUploader.consumeOfferError();
-            if (offerError != null) {
-                this.uploadError = offerError;
-                this.uploadDone = true;
-                this.wasBusy = false;
+        if (!this.uploadDone) {
+            String failure = ImageUploader.consumeOfferError();
+            if (failure == null) {
+                failure = ImageUploader.overlayErrorSince(this.uploadStartedAt);
             }
-            String overlayError = ImageUploader.overlayErrorSince(this.uploadStartedAt);
-            if (overlayError != null && this.uploadError == null) {
-                this.uploadError = overlayError;
-                this.uploadDone = true;
+            if (failure != null) {
+                // Failure: hand editing straight back (all controls active
+                // again, selection untouched). The error stays in the line
+                // until the measurements change (see tick's ready branch);
+                // "Hochladen" is the retry. lastInfo must hold the current
+                // measurements here, not the error text below.
+                this.uploadError = failure;
+                this.uploadActive = false;
+                this.uploadDone = false;
                 this.wasBusy = false;
+                this.lastInfo = this.currentInfoText();
+                this.setInfo(this.clippedText(failure).withStyle(ChatFormatting.RED));
+                return;
             }
             boolean busy = ImageUploader.uploadBusy();
             if (busy) {
                 this.wasBusy = true;
-            } else if (this.wasBusy && this.uploadError == null) {
+            } else if (this.wasBusy) {
                 this.uploadDone = true;
             }
         }
@@ -869,10 +881,8 @@ public class ImageCropScreen extends Screen {
         this.lastInfo = text;
         this.setInfo(this.clippedText(text).withStyle(this.uploadError != null ? ChatFormatting.RED
                 : this.uploadDone ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
-        boolean failed = this.uploadDone && this.uploadError != null;
         if (this.backToMenuButton != null) this.backToMenuButton.visible = this.uploadDone;
-        if (this.newUploadButton != null) this.newUploadButton.visible = this.uploadDone && !failed;
-        if (this.retryButton != null) this.retryButton.visible = failed;
+        if (this.newUploadButton != null) this.newUploadButton.visible = this.uploadDone;
         if (this.cancelButton != null) this.cancelButton.visible = !this.uploadDone;
     }
 
@@ -919,19 +929,6 @@ public class ImageCropScreen extends Screen {
         this.minecraft.gui.setScreen(upload);
     }
 
-    /** Retry after a failed upload with the unchanged selection. */
-    private void onRetry() {
-        if (ImageUploader.uploadBusy()) {
-            this.showConfirmError("Upload läuft noch.");
-            return;
-        }
-        this.uploadActive = false;
-        this.uploadDone = false;
-        this.uploadError = null;
-        this.wasBusy = false;
-        this.onConfirm();
-    }
-
     /** Cancel button during an upload: drop queue/batch, keep the selection. */
     private void onCancelUpload() {
         ImageUploader.cancelUpload();
@@ -963,7 +960,9 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        // Widgets render LAST (super at the end): the empty-cells dialog box
+        // is drawn over the preview but under its buttons. Preview/widgets
+        // do not overlap elsewhere, so this is safe for the rest.
         extractor.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
         // Upload name at the top, under the title.
         String displayName = this.uploadName;
@@ -981,6 +980,7 @@ public class ImageCropScreen extends Screen {
                 extractor.centeredText(this.font, Component.literal("Bild wird geladen …"),
                         this.width / 2, this.height / 2, 0xFFB0B0B0);
             }
+            super.extractRenderState(extractor, mouseX, mouseY, partialTick);
             return;
         }
 
@@ -1169,6 +1169,23 @@ public class ImageCropScreen extends Screen {
                 }
             }
         }
+
+        if (this.emptyConfirmOpen) {
+            // Modal dim + dialog box; its buttons render on top via super.
+            extractor.fill(0, 0, this.width, this.height, 0x99000000);
+            extractor.fill(this.emptyPanelX, this.emptyPanelY,
+                    this.emptyPanelX + this.emptyPanelW, this.emptyPanelY + this.emptyPanelH, 0xFF1A1A1A);
+            extractor.outline(this.emptyPanelX, this.emptyPanelY, this.emptyPanelW, this.emptyPanelH, 0xFF808080);
+            int total = this.gridRows * this.gridCols;
+            String line1 = this.emptyCellCount == 1
+                    ? "1 Bild ist komplett leer."
+                    : this.emptyCellCount + " von " + total + " Bildern sind leer.";
+            extractor.centeredText(this.font, Component.literal(this.clipForEmptyPanel(line1)),
+                    this.emptyPanelX + this.emptyPanelW / 2, this.emptyPanelY + 16, 0xFFFFFFFF);
+            extractor.centeredText(this.font, Component.literal(this.clipForEmptyPanel("Trotzdem hochladen?")),
+                    this.emptyPanelX + this.emptyPanelW / 2, this.emptyPanelY + 30, 0xFFAAAAAA);
+        }
+        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
     }
 
     @Override
@@ -1179,7 +1196,7 @@ public class ImageCropScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClicked) {
         if (event.button() == 0 && this.previewTexture != null && !this.uploadActive
-                && !this.splitLocked()) {
+                && !this.splitLocked() && !this.emptyConfirmOpen) {
             // Corners first (also a few px outside the preview edge, where
             // the right/bottom handles of a full-size selection sit).
             this.dragCorner = this.dragCornerAt(event.x(), event.y());
@@ -1241,7 +1258,7 @@ public class ImageCropScreen extends Screen {
         // preview made wheel-resizing feel dead at full-size selections
         // whose preview does not cover the whole window.
         if (this.previewTexture != null && scrollY != 0.0 && !this.uploadActive
-                && !this.splitLocked()) {
+                && !this.splitLocked() && !this.emptyConfirmOpen) {
             this.resizeBy(scrollY > 0 ? 1 : -1, true);
             return true;
         }
@@ -1250,6 +1267,14 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (this.emptyConfirmOpen) {
+            if (event.isEscape()) {
+                this.closeEmptyConfirm();
+            } else if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
+                this.confirmEmptyUpload();
+            }
+            return true;
+        }
         if (this.previewTexture != null && !this.uploadActive) {
             if (event.hasAltDown() && this.splitUploads) {
                 switch (event.key()) {
@@ -1646,6 +1671,14 @@ public class ImageCropScreen extends Screen {
     }
 
     private void onConfirm() {
+        this.uploadError = null;
+        if (!this.emptyConfirmBypass && this.splitUploads
+                && this.countFullyTransparentCells() > 0) {
+            // Splitting would upload fully transparent (empty) images:
+            // confirm first instead of silently uploading them.
+            this.openEmptyConfirm();
+            return;
+        }
         // Cheap pre-checks up front (file present, name resolvable); the
         // expensive encoding runs asynchronously and nothing (decode or
         // upload) starts before the server confirmed the name(s)/limit.
@@ -1678,9 +1711,100 @@ public class ImageCropScreen extends Screen {
     }
 
     private void showConfirmError(String message) {
-        this.lastInfo = "";
-        this.setInfo(this.clippedText(message != null ? message : "Unbekannter Fehler.")
-                .withStyle(ChatFormatting.RED));
+        this.uploadError = message != null ? message : "Unbekannter Fehler.";
+        // Keep the error visible while editing is already active: tick()
+        // only replaces it once the measurements change.
+        this.lastInfo = this.currentInfoText();
+        this.setInfo(this.clippedText(this.uploadError).withStyle(ChatFormatting.RED));
+    }
+
+    // ---- fully-transparent split cells confirmation ----
+
+    /** Cells with zero overlap with the image (would upload fully transparent). */
+    private int countFullyTransparentCells() {
+        if (!this.splitUploads) {
+            return 0;
+        }
+        int imgX0 = this.imageOffsetX();
+        int imgY0 = this.imageOffsetY();
+        int imgX1 = imgX0 + this.imageWidth;
+        int imgY1 = imgY0 + this.imageHeight;
+        int count = 0;
+        for (int row = 0; row < this.gridRows; row++) {
+            for (int col = 0; col < this.gridCols; col++) {
+                int cellX0 = this.selX + col * this.cellSize;
+                int cellY0 = this.selY + row * this.cellSize;
+                if (cellX0 + this.cellSize <= imgX0 || cellX0 >= imgX1
+                        || cellY0 + this.cellSize <= imgY0 || cellY0 >= imgY1) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    /** Dialog widgets for the empty-cells confirmation (rebuilt per init). */
+    private void createEmptyConfirmWidgets() {
+        this.emptyPanelW = Math.min(300, Math.max(210, this.width - 40));
+        this.emptyPanelH = 92;
+        this.emptyPanelX = (this.width - this.emptyPanelW) / 2;
+        this.emptyPanelY = Math.max(36, (this.height - this.emptyPanelH) / 2);
+        int x = this.emptyPanelX + 12;
+        int contentW = this.emptyPanelW - 24;
+        int[] pair = UiFit.fit(new int[]{110, 110}, 8, contentW, 30, 2);
+        int buttonsY = this.emptyPanelY + this.emptyPanelH - 30;
+        this.emptyCancelButton = Button.builder(Component.literal("Abbrechen"),
+                button -> this.closeEmptyConfirm())
+                .bounds(x, buttonsY, pair[0], 20).build();
+        this.emptyOkButton = Button.builder(Component.literal("Hochladen"),
+                button -> this.confirmEmptyUpload())
+                .bounds(x + pair[0] + pair[2], buttonsY, pair[1], 20).build();
+        this.addRenderableWidget(this.emptyCancelButton);
+        this.addRenderableWidget(this.emptyOkButton);
+        this.refreshEmptyConfirm();
+    }
+
+    private void refreshEmptyConfirm() {
+        if (this.emptyCancelButton == null) {
+            return;
+        }
+        this.emptyCancelButton.visible = this.emptyConfirmOpen;
+        this.emptyOkButton.visible = this.emptyConfirmOpen;
+    }
+
+    private String clipForEmptyPanel(String text) {
+        int maxW = Math.max(10, this.emptyPanelW - 24);
+        if (this.font.width(text) <= maxW) {
+            return text;
+        }
+        return this.font.plainSubstrByWidth(text, Math.max(1, maxW - this.font.width("…"))) + "…";
+    }
+
+    private void openEmptyConfirm() {
+        this.emptyCellCount = this.countFullyTransparentCells();
+        if (this.emptyCellCount <= 0) {
+            return;
+        }
+        this.emptyConfirmOpen = true;
+        this.refreshEmptyConfirm();
+    }
+
+    private void closeEmptyConfirm() {
+        this.emptyConfirmOpen = false;
+        this.refreshEmptyConfirm();
+    }
+
+    private void confirmEmptyUpload() {
+        if (!this.emptyConfirmOpen) {
+            return;
+        }
+        this.closeEmptyConfirm();
+        this.emptyConfirmBypass = true;
+        try {
+            this.onConfirm();
+        } finally {
+            this.emptyConfirmBypass = false;
+        }
     }
 
     /** Horizontal offset of the image inside the square canvas. */
