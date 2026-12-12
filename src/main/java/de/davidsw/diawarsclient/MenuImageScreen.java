@@ -252,6 +252,10 @@ public class MenuImageScreen extends MenuBaseScreen {
                     this.width / 2, this.height / 2, 0xFFFF5555);
             return;
         }
+        if (data.has("success") && data.get("success").isJsonPrimitive()) {
+            e.centeredText(this.font, Component.literal(cut(data.get("success").getAsString(), this.width - 40)),
+                    this.width / 2, this.height / 2, 0xFF55FF55);
+        }
         int totalPages = getInt(data, "totalPages", 1);
         int count = getInt(data, "count", 0);
         int limit = getInt(data, "limit", 0);

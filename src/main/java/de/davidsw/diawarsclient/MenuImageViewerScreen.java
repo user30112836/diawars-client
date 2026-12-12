@@ -27,9 +27,10 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private String renameValue;
     private Button maximizeButton;
     private Button minimizeButton;
-    /** Poll timer + last receive error shown in the viewer (from the server). */
+    /** Poll timer + last receive feedback shown in the viewer (from the server). */
     private int getErrorRefetchIn;
-    private String lastGetError;
+    private String lastFeedback;
+    private boolean lastFeedbackError;
     /** Fast-poll deadline after a receive attempt (error latency ~0.5s). */
     private long getErrorFastUntil;
 
@@ -122,7 +123,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
                 Component label = Component.literal(String.valueOf(no))
                         .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY);
                 this.addRenderableWidget(Button.builder(label, b -> {
-                    this.lastGetError = null;
+                    this.lastFeedback = null;
                     this.selected[index] = !this.selected[index];
                     b.setMessage(Component.literal(String.valueOf(partNo))
                             .withStyle(this.selected[index] ? ChatFormatting.GREEN : ChatFormatting.GRAY));
@@ -205,7 +206,11 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         }
         JsonObject data = MenuCache.get("image", "0");
         if (data != null && data.has("error") && data.get("error").isJsonPrimitive()) {
-            this.lastGetError = data.get("error").getAsString();
+            this.lastFeedback = data.get("error").getAsString();
+            this.lastFeedbackError = true;
+        } else if (data != null && data.has("success") && data.get("success").isJsonPrimitive()) {
+            this.lastFeedback = data.get("success").getAsString();
+            this.lastFeedbackError = false;
         }
     }
 
@@ -241,7 +246,7 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     }
 
     private void giveFiles(String[][] files) {
-        this.lastGetError = null;
+        this.lastFeedback = null;
         this.getErrorFastUntil = System.currentTimeMillis() + 3000;
         this.getErrorRefetchIn = 0;
         if (files.length == 0) return;
@@ -299,14 +304,15 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         }
         if (!this.maximized) e.centeredText(this.font, Component.literal("Anzahl (1-64)"),
                 this.width / 2, this.height - (this.parts.length > 1 ? 104 : 98), 0xFFAAAAAA);
-        if (this.lastGetError != null) {
-            String err = this.lastGetError;
+        if (this.lastFeedback != null) {
+            String err = this.lastFeedback;
             int errMaxW = Math.max(10, this.width - 40);
             if (this.font.width(err) > errMaxW) {
                 err = this.font.plainSubstrByWidth(err, Math.max(1, errMaxW - this.font.width("…"))) + "…";
             }
             int errY = this.maximized ? this.height - 58 : this.height - 118;
-            e.centeredText(this.font, Component.literal(err).withStyle(ChatFormatting.RED),
+            e.centeredText(this.font, Component.literal(err)
+                            .withStyle(this.lastFeedbackError ? ChatFormatting.RED : ChatFormatting.GREEN),
                     this.width / 2, errY, 0xFFFFFFFF);
         }
     }
