@@ -81,6 +81,12 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     private int refetchIn = REFETCH_TICKS;
     private int scrollOffset = 0;
     private int maxScroll = 0;
+    // Server-start countdown from the "main" section: target epoch second plus
+    // the offset between the server clock and this client's clock, so the
+    // header below the tabs can count down smoothly between refetches.
+    private boolean countdownActive;
+    private long countdownTargetEpochSeconds;
+    private long countdownServerOffsetMillis;
 
     public MenuTabbedMainScreen(Screen parent) {
         super("Diawars", parent);
@@ -208,6 +214,13 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     }
 
     protected void renderData(JsonObject data) {
+        this.countdownActive = data != null && data.has("countdownActive")
+                && data.get("countdownActive").isJsonPrimitive()
+                && data.get("countdownActive").getAsBoolean();
+        this.countdownTargetEpochSeconds = getLong(data, "countdownTargetEpochSeconds", 0);
+        long serverNow = getLong(data, "countdownServerNowEpochSeconds", 0);
+        this.countdownServerOffsetMillis = serverNow > 0
+                ? serverNow * 1000L - System.currentTimeMillis() : 0L;
         addTabRow();
 
         if (data.has("error") && data.get("error").isJsonPrimitive()) {
@@ -235,7 +248,7 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         int buttonWidth = Math.max(1, Math.min(220, this.width - margin * 2));
         int x = (this.width - buttonWidth) / 2;
 
-        int top = this.margin + 24 + TAB_HEIGHT + 4;
+        int top = this.margin + 24 + TAB_HEIGHT + 4 + (this.countdownActive ? 12 : 0);
         int bottom = this.height - 38;
         int viewH = Math.max(20, bottom - top);
         int contentH = total * BUTTON_HEIGHT + Math.max(0, total - 1) * GAP;
@@ -331,7 +344,41 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+        renderCountdownHeader(extractor);
         renderLoadingOrError(extractor);
+    }
+
+    /** Permanent server-start countdown line under the tabs while one runs. */
+    private void renderCountdownHeader(GuiGraphicsExtractor extractor) {
+        if (!this.countdownActive || this.countdownTargetEpochSeconds <= 0) {
+            return;
+        }
+        long remainingMillis = this.countdownTargetEpochSeconds * 1000L
+                - (System.currentTimeMillis() + this.countdownServerOffsetMillis);
+        long remainingSeconds = Math.max(0, (remainingMillis + 999) / 1000);
+        String text = "Serverstart in " + formatRemaining(remainingSeconds);
+        extractor.centeredText(this.font, Component.literal(cut(text, this.width - 40)),
+                this.width / 2, this.margin + 24 + TAB_HEIGHT + 3, 0xFFFFAA00);
+    }
+
+    /** Same compact format the server uses: {@code 9:41}, {@code 1:05:03}, {@code 2d 3:04:05}. */
+    private static String formatRemaining(long totalSeconds) {
+        long remaining = Math.max(0, totalSeconds);
+        long days = remaining / 86_400;
+        long hours = (remaining % 86_400) / 3_600;
+        long minutes = (remaining % 3_600) / 60;
+        long seconds = remaining % 60;
+        if (days > 0) {
+            return days + "d " + hours + ":" + pad2(minutes) + ":" + pad2(seconds);
+        }
+        if (hours > 0) {
+            return hours + ":" + pad2(minutes) + ":" + pad2(seconds);
+        }
+        return minutes + ":" + pad2(seconds);
+    }
+
+    private static String pad2(long value) {
+        return value < 10 ? "0" + value : String.valueOf(value);
     }
 
     private void renderHoveredLore(GuiGraphicsExtractor extractor) {
@@ -424,6 +471,10 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
 
     private static int getInt(JsonObject o, String k, int d) {
         return o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsInt() : d;
+    }
+
+    private static long getLong(JsonObject o, String k, long d) {
+        return o != null && o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsLong() : d;
     }
 
     private String cut(String s, int maxWidth) {
