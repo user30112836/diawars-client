@@ -229,7 +229,9 @@ public class MenuLeaderboardScreen extends MenuBaseScreen {
 
         int totalPages = Math.max(1, num(data, "totalPages", 1));
         int maxWidth = this.width - margin * 2;
-        String deadline = "Frist: " + deadlineLabel + (periodLabel.isEmpty() ? "" : " · " + periodLabel);
+        String deadline = "month".equals(PERIODS[period])
+            ? periodLabel
+            : "Frist: " + deadlineLabel + (periodLabel.isEmpty() ? "" : " · " + periodLabel);
         extractor.centeredText(this.font, Component.literal(cut(deadline, maxWidth)), this.width / 2, 76, GRAY_COLOR);
         if ("STOPPED".equals(status)) {
             extractor.centeredText(this.font,
