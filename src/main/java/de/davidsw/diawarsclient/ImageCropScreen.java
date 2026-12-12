@@ -63,17 +63,8 @@ public class ImageCropScreen extends Screen {
     private ImageUploadScreen uploadScreen;
     /** Split mode: the selection yields a rows×cols grid of images. */
     private boolean splitUploads;
-    /** Split popover state: open flag + pending (unapplied) panel values. */
-    private boolean splitPanelOpen;
-    private int panelPreset;
-    private int panelRows = 2;
-    private int panelCols = 2;
-    private int panelCell;
-    /** Panel geometry, laid out in init(). */
-    private int panelX;
-    private int panelY;
-    private int panelW;
-    private int panelH;
+    /** Toggle cycle state: 0 off, 1 preset 2×2, 2 preset 3×3, 3 free (steppers). */
+    private int splitMode;
     /** Gallery slot accounting for the split warning, -1 = unknown. */
     private int slotCount = -1;
     private int slotLimit;
@@ -99,7 +90,7 @@ public class ImageCropScreen extends Screen {
     /** Split mode: side of every square cell (selW = cellSize·cols etc.). */
     private int cellSize;
     private boolean dragging;
-    /** Corner being resized while dragging: 0 none/move, 1 TL, 2 TR, 3 BL, 4 BR. */
+    /** Handle being dragged: 0 none/move, 1–4 corners (cell), 5 right edge (columns), 6 bottom edge (rows). */
     private int dragCorner;
     /** Grab-point state for corner drags (projection, see resizeFromCorner). */
     private double dragStartX;
@@ -120,21 +111,18 @@ public class ImageCropScreen extends Screen {
     /** Snapping master switch (bottom-row toggle, default on, per screen). */
     private boolean snappingEnabled = true;
     private Button splitButton;
-    private Button panelPresetOffButton;
-    private Button panelPreset2Button;
-    private Button panelPreset3Button;
-    private Button panelRowsMinusButton;
-    private Button panelRowsValueButton;
-    private Button panelRowsPlusButton;
-    private Button panelColsMinusButton;
-    private Button panelColsValueButton;
-    private Button panelColsPlusButton;
-    private Button panelCellMinusButton;
-    private Button panelCellValueButton;
-    private Button panelCellPlusButton;
-    private StringWidget panelInfo;
-    private Button panelCancelButton;
-    private Button panelApplyButton;
+    private Button rowsMinusButton;
+    private Button rowsValueButton;
+    private Button rowsPlusButton;
+    private Button colsMinusButton;
+    private Button colsValueButton;
+    private Button colsPlusButton;
+    /** Left edges and widths of the split stepper groups, laid out in init(). */
+    private int rowsX;
+    private int colsX;
+    private int stepperWidth;
+    /** False after an init() re-run until the steppers are re-added. */
+    private boolean steppersAttached;
     private StringWidget infoLine;
     private String lastInfo = "";
 
@@ -161,12 +149,13 @@ public class ImageCropScreen extends Screen {
         }
         String savedInfo = this.lastInfo;
         this.clearWidgets();
+        this.steppersAttached = false;
 
-        // Scale the button rows down on narrow GUI widths (see UiFit):
+        // Scale the two button rows down on narrow GUI widths (see UiFit):
         // 4:3/5:4 screens or large GUI scale make the GUI much narrower than
         // the 16:9 layout the fixed rows were designed for.
         int[] bottom = UiFit.fit(new int[]{110, 110}, 8, Math.max(1, this.width - 20), 30, 2);
-        int[] split = UiFit.fit(new int[]{118}, 8, Math.max(1, this.width - 20), 30, 2);
+        int[] split = UiFit.fit(new int[]{118, 132, 132}, 6, Math.max(1, this.width - 20), 40, 4);
 
         // The one line under the preview: selection measurements (or, during
         // an upload, the progress). The file name sits at the top instead.
@@ -174,14 +163,17 @@ public class ImageCropScreen extends Screen {
                 Component.literal(savedInfo), this.font);
         this.addRenderableWidget(this.infoLine);
 
-        // Split control lives in the popover panel (see createSplitPanelWidgets);
-        // this bottom-row button only opens/closes it and shows the live grid.
         this.splitButton = Button.builder(Component.literal(splitToggleLabel()),
-                button -> this.onSplitButton()).bounds(20, this.height - 60, split[0], 20).build();
+                button -> this.onSplitToggle()).bounds(20, this.height - 60, split[0], 20).build();
         this.splitButton.setTooltip(Tooltip.create(Component.literal(
-                "Aufteilung einrichten")));
+                "Aus → 2×2 → 3×3 → Frei")));
         this.addRenderableWidget(this.splitButton);
-        this.createSplitPanelWidgets();
+        this.rowsX = 20 + split[0] + split[3];
+        this.colsX = this.rowsX + split[1] + split[3];
+        this.stepperWidth = split[1];
+        if (this.splitUploads) {
+            this.addShapeButtons();
+        }
 
         // Bottom row: "Einrasten" toggle · "Hochladen", centred as a pair.
         // Resizing is done by dragging corners / mouse wheel / −/+ keys, and
@@ -308,8 +300,10 @@ public class ImageCropScreen extends Screen {
     }
 
     /**
-     * Corner under the cursor in screen coords: 0 none, 1 TL, 2 TR, 3 BL, 4 BR.
-     * Hit radius follows the drawn handle (a few px), a bit generous.
+     * Handle under the cursor in screen coords: 0 none, 1 TL, 2 TR, 3 BL,
+     * 4 BR (resize cell), 5 right midpoint (columns), 6 bottom midpoint
+     * (rows). Hit radius follows the drawn handle (a few px), generous.
+     * Corners win over midpoints when both are near (tiny selections).
      */
     private int dragCornerAt(double mouseX, double mouseY) {
         if (this.previewTexture == null) {
@@ -329,7 +323,67 @@ public class ImageCropScreen extends Screen {
                 return i + 1;
             }
         }
+        if (this.splitUploads) {
+            int midX = (sx0 + sx1) / 2;
+            int midY = (sy0 + sy1) / 2;
+            if (Math.abs(mouseX - sx1) <= 9 && Math.abs(mouseY - midY) <= 9) {
+                return 5;
+            }
+            if (Math.abs(mouseX - midX) <= 9 && Math.abs(mouseY - sy1) <= 9) {
+                return 6;
+            }
+        }
         return 0;
+    }
+
+    /**
+     * Right-edge drag (split): the column count follows the dragged edge
+     * in whole cells, anchored at the selection's left edge. The cell size
+     * itself is unchanged (unless the new frame's cover cell is smaller).
+     */
+    private void resizeEdgeCols(double canvasX) {
+        if (!this.splitUploads || this.dragStartCell <= 0) {
+            return;
+        }
+        int cols = clamp((int) Math.round((canvasX - this.dragAnchorX) / (double) this.dragStartCell),
+                1, ImageUploader.MAX_GRID);
+        if (cols == this.gridCols) {
+            return;
+        }
+        this.gridCols = cols;
+        this.noteGridEditedManually();
+        this.refreshShapeLabels();
+        this.applyShape();
+        this.selX = this.dragAnchorX;
+        this.clampSelectionPos();
+    }
+
+    /** Bottom-edge drag (split): row count counterpart of resizeEdgeCols. */
+    private void resizeEdgeRows(double canvasY) {
+        if (!this.splitUploads || this.dragStartCell <= 0) {
+            return;
+        }
+        int rows = clamp((int) Math.round((canvasY - this.dragAnchorY) / (double) this.dragStartCell),
+                1, ImageUploader.MAX_GRID);
+        if (rows == this.gridRows) {
+            return;
+        }
+        this.gridRows = rows;
+        this.noteGridEditedManually();
+        this.refreshShapeLabels();
+        this.applyShape();
+        this.selY = this.dragAnchorY;
+        this.clampSelectionPos();
+    }
+
+    /** Manual grid edits leave a preset toggle state for "Frei". */
+    private void noteGridEditedManually() {
+        if (this.splitMode == 1 || this.splitMode == 2) {
+            this.splitMode = 3;
+            if (this.splitButton != null) {
+                this.splitButton.setMessage(Component.literal(splitToggleLabel()));
+            }
+        }
     }
 
     /**
@@ -753,6 +807,7 @@ public class ImageCropScreen extends Screen {
             this.confirmButton.active = false;
             this.confirmButton.visible = false;
             if (this.splitButton != null) this.splitButton.active = false;
+            this.setSteppersActive(false);
             if (this.snapToggleButton != null) this.snapToggleButton.visible = false;
             tickUpload();
             return;
@@ -767,6 +822,7 @@ public class ImageCropScreen extends Screen {
         if (this.splitButton != null) {
             this.splitButton.active = ready;
         }
+        this.setSteppersActive(ready);
         if (ready) {
             String info = this.currentInfoText();
             if (!info.equals(this.lastInfo)) {
@@ -825,6 +881,13 @@ public class ImageCropScreen extends Screen {
             this.slotLimit = data.get("limit").getAsInt();
         }
         this.lastInfo = "";
+    }
+
+    private void setSteppersActive(boolean active) {
+        if (this.rowsMinusButton != null) this.rowsMinusButton.active = active;
+        if (this.rowsPlusButton != null) this.rowsPlusButton.active = active;
+        if (this.colsMinusButton != null) this.colsMinusButton.active = active;
+        if (this.colsPlusButton != null) this.colsPlusButton.active = active;
     }
 
     private void tickUpload() {
@@ -948,9 +1011,7 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-        // Widgets render LAST (super at the end): the split popover box is
-        // drawn over the preview but under its buttons. Preview/widgets do
-        // not overlap elsewhere, so this is safe for the rest of the screen.
+        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
         extractor.centeredText(this.font, this.title, this.width / 2, 12, 0xFFFFFFFF);
         // Upload name at the top, under the title.
         String displayName = this.uploadName;
@@ -968,7 +1029,6 @@ public class ImageCropScreen extends Screen {
                 extractor.centeredText(this.font, Component.literal("Bild wird geladen …"),
                         this.width / 2, this.height / 2, 0xFFB0B0B0);
             }
-            super.extractRenderState(extractor, mouseX, mouseY, partialTick);
             return;
         }
 
@@ -1044,6 +1104,8 @@ public class ImageCropScreen extends Screen {
         extractor.outline(sx0, sy0, sx1 - sx0, sy1 - sy0, 0xFFFFFFFF);
 
         // Corner resize handles (draggable; highlighted under the cursor).
+        // In split mode the right/bottom midpoint handles additionally
+        // change the column/row count when dragged (codes 5/6).
         if (!this.uploadActive) {
             int hoveredCorner = this.dragCornerAt(mouseX, mouseY);
             int[][] corners = {{sx0, sy0}, {sx1, sy0}, {sx0, sy1}, {sx1, sy1}};
@@ -1053,6 +1115,16 @@ public class ImageCropScreen extends Screen {
                 int half = hoveredCorner == i + 1 ? 4 : 3;
                 int color = hoveredCorner == i + 1 ? 0xFFFFFF55 : 0xFFFFFFFF;
                 extractor.fill(cx - half, cy - half, cx + half, cy + half, color);
+            }
+            if (this.splitUploads) {
+                int[][] edges = {{sx1, (sy0 + sy1) / 2}, {(sx0 + sx1) / 2, sy1}};
+                for (int i = 0; i < edges.length; i++) {
+                    int cx = edges[i][0];
+                    int cy = edges[i][1];
+                    int half = hoveredCorner == i + 5 ? 4 : 3;
+                    int color = hoveredCorner == i + 5 ? 0xFFFFFF55 : 0xFFFFFFFF;
+                    extractor.fill(cx - half, cy - half, cx + half, cy + half, color);
+                }
             }
         }
         // Canvas border marks the bounds of the (square) upload.
@@ -1156,17 +1228,6 @@ public class ImageCropScreen extends Screen {
                 }
             }
         }
-
-        if (this.splitPanelOpen) {
-            // Modal dim + panel box; the panel widgets render on top via super.
-            extractor.fill(0, 0, this.width, this.height, 0x99000000);
-            extractor.fill(this.panelX, this.panelY, this.panelX + this.panelW,
-                    this.panelY + this.panelH, 0xFF1A1A1A);
-            extractor.outline(this.panelX, this.panelY, this.panelW, this.panelH, 0xFF808080);
-            extractor.centeredText(this.font, Component.literal("Aufteilen"),
-                    this.panelX + this.panelW / 2, this.panelY + 10, 0xFFFFFFFF);
-        }
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
     }
 
     @Override
@@ -1176,8 +1237,7 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClicked) {
-        if (event.button() == 0 && this.previewTexture != null && !this.uploadActive
-                && !this.splitPanelOpen) {
+        if (event.button() == 0 && this.previewTexture != null && !this.uploadActive) {
             // Corners first (also a few px outside the preview edge, where
             // the right/bottom handles of a full-size selection sit).
             this.dragCorner = this.dragCornerAt(event.x(), event.y());
@@ -1189,10 +1249,15 @@ public class ImageCropScreen extends Screen {
                     this.dragStartY = canvasY;
                     this.dragStartSelW = this.selW;
                     this.dragStartCell = this.cellSize;
-                    this.dragAnchorX = (this.dragCorner == 2 || this.dragCorner == 4)
-                            ? this.selX : this.selX + this.selW;
-                    this.dragAnchorY = (this.dragCorner == 3 || this.dragCorner == 4)
-                            ? this.selY : this.selY + this.selH;
+                    // Edge drags (5/6) anchor at the left/top edge instead.
+                    this.dragAnchorX = this.dragCorner == 5
+                            ? this.selX
+                            : (this.dragCorner == 2 || this.dragCorner == 4)
+                                    ? this.selX : this.selX + this.selW;
+                    this.dragAnchorY = this.dragCorner == 6
+                            ? this.selY
+                            : (this.dragCorner == 3 || this.dragCorner == 4)
+                                    ? this.selY : this.selY + this.selH;
                 } else {
                     if (canvasX < this.selX || canvasX >= this.selX + this.selW
                             || canvasY < this.selY || canvasY >= this.selY + this.selH) {
@@ -1210,7 +1275,11 @@ public class ImageCropScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         if (this.dragging && this.previewTexture != null) {
-            if (this.dragCorner != 0) {
+            if (this.dragCorner == 5) {
+                this.resizeEdgeCols(this.canvasMouseX(event.x()));
+            } else if (this.dragCorner == 6) {
+                this.resizeEdgeRows(this.canvasMouseY(event.y()));
+            } else if (this.dragCorner != 0) {
                 this.resizeFromCorner(this.dragCorner,
                         this.canvasMouseX(event.x()), this.canvasMouseY(event.y()));
             } else {
@@ -1238,8 +1307,7 @@ public class ImageCropScreen extends Screen {
         // is no scrollable content here); requiring the cursor over the
         // preview made wheel-resizing feel dead at full-size selections
         // whose preview does not cover the whole window.
-        if (this.previewTexture != null && scrollY != 0.0 && !this.uploadActive
-                && !this.splitPanelOpen) {
+        if (this.previewTexture != null && scrollY != 0.0 && !this.uploadActive) {
             this.resizeBy(scrollY > 0 ? 1 : -1, true);
             return true;
         }
@@ -1248,33 +1316,23 @@ public class ImageCropScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (this.splitPanelOpen) {
-            // Modal panel: ESC cancels, Enter applies, everything else is
-            // swallowed so the selection behind the panel cannot move.
-            if (event.isEscape()) {
-                this.closeSplitPanel();
-            } else if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
-                this.applySplitPanel();
-            }
-            return true;
-        }
         if (this.previewTexture != null && !this.uploadActive) {
             if (event.hasAltDown() && this.splitUploads) {
                 switch (event.key()) {
                     case GLFW.GLFW_KEY_UP -> {
-                        this.onAltGridDelta(true, -1);
+                        this.onShapeDelta(true, -1);
                         return true;
                     }
                     case GLFW.GLFW_KEY_DOWN -> {
-                        this.onAltGridDelta(true, 1);
+                        this.onShapeDelta(true, 1);
                         return true;
                     }
                     case GLFW.GLFW_KEY_LEFT -> {
-                        this.onAltGridDelta(false, -1);
+                        this.onShapeDelta(false, -1);
                         return true;
                     }
                     case GLFW.GLFW_KEY_RIGHT -> {
-                        this.onAltGridDelta(false, 1);
+                        this.onShapeDelta(false, 1);
                         return true;
                     }
                     default -> {
@@ -1500,144 +1558,118 @@ public class ImageCropScreen extends Screen {
     }
 
     private String splitToggleLabel() {
-        return this.splitUploads
-                ? "Aufteilen: " + this.gridRows + "×" + this.gridCols
-                : "Aufteilen: Aus";
+        return switch (this.splitMode) {
+            case 1 -> "Aufteilen: 2×2";
+            case 2 -> "Aufteilen: 3×3";
+            case 3 -> "Aufteilen: Frei";
+            default -> "Aufteilen: Aus";
+        };
     }
 
-    /** Cell-size ladder for the panel stepper (plus the exact cover size). */
-    private static final int[] CELL_LADDER = {32, 64, 128, 256, 512, 1024, 2048};
+    /** Refreshes the Zeilen/Spalten stepper value labels. */
+    private void refreshShapeLabels() {
+        if (this.rowsValueButton != null) {
+            this.rowsValueButton.setMessage(Component.literal(rowsValueLabel()));
+        }
+        if (this.colsValueButton != null) {
+            this.colsValueButton.setMessage(Component.literal(colsValueLabel()));
+        }
+    }
 
     /**
-     * Creates the split popover widgets (hidden until opened). The panel is
-     * rebuilt by every init() like the other widgets; open state and the
-     * pending values live in fields, so a resize keeps the panel as-is.
+     * Creates (or re-shows) the rows/cols steppers when split mode turns
+     * on. Positions come from init()'s row layout; after an init() re-run
+     * (i.e. a window resize) the buttons are re-added, since clearWidgets
+     * detached them.
      */
-    private void createSplitPanelWidgets() {
-        this.panelW = Math.min(320, Math.max(200, this.width - 40));
-        this.panelH = 178;
-        this.panelX = (this.width - this.panelW) / 2;
-        this.panelY = Math.max(36, (this.height - this.panelH) / 2);
-        int x = this.panelX + 12;
-        int contentW = this.panelW - 24;
-
-        int[] chips = UiFit.fit(new int[]{64, 64, 64}, 6, contentW, 30, 2);
-        int chipY = this.panelY + 28;
-        int chipX = x;
-        this.panelPresetOffButton = Button.builder(Component.literal("Aus"),
-                button -> this.onPanelPreset(0)).bounds(chipX, chipY, chips[0], 20).build();
-        this.panelPreset2Button = Button.builder(Component.literal("2×2"),
-                button -> this.onPanelPreset(1)).bounds(chipX + chips[0] + chips[3], chipY, chips[1], 20).build();
-        this.panelPreset3Button = Button.builder(Component.literal("3×3"),
-                button -> this.onPanelPreset(2)).bounds(chipX + (chips[0] + chips[3]) * 2, chipY, chips[2], 20).build();
-        this.addRenderableWidget(this.panelPresetOffButton);
-        this.addRenderableWidget(this.panelPreset2Button);
-        this.addRenderableWidget(this.panelPreset3Button);
-
-        int[] stepper = UiFit.fit(new int[]{30, 140, 30}, 6, contentW, 24, 2);
-        int stepGap = stepper[3];
-        this.panelRowsMinusButton = Button.builder(Component.literal("−"),
-                button -> this.onPanelDelta(true, -1))
-                .bounds(x, this.panelY + 54, stepper[0], 20).build();
-        this.panelRowsMinusButton.setTooltip(Tooltip.create(Component.literal("Weniger Zeilen (Alt+↑)")));
-        this.panelRowsValueButton = Button.builder(Component.literal("Zeilen: 2"), button -> {
-                }).bounds(x + stepper[0] + stepGap, this.panelY + 54, stepper[1], 20).build();
-        this.panelRowsValueButton.active = false;
-        this.panelRowsPlusButton = Button.builder(Component.literal("+"),
-                button -> this.onPanelDelta(true, 1))
-                .bounds(x + (stepper[0] + stepGap) * 2 + stepper[1] - stepGap, this.panelY + 54, stepper[2], 20).build();
-        this.panelRowsPlusButton.setTooltip(Tooltip.create(Component.literal("Mehr Zeilen (Alt+↓)")));
-        this.panelColsMinusButton = Button.builder(Component.literal("−"),
-                button -> this.onPanelDelta(false, -1))
-                .bounds(x, this.panelY + 80, stepper[0], 20).build();
-        this.panelColsMinusButton.setTooltip(Tooltip.create(Component.literal("Weniger Spalten (Alt+←)")));
-        this.panelColsValueButton = Button.builder(Component.literal("Spalten: 2"), button -> {
-                }).bounds(x + stepper[0] + stepGap, this.panelY + 80, stepper[1], 20).build();
-        this.panelColsValueButton.active = false;
-        this.panelColsPlusButton = Button.builder(Component.literal("+"),
-                button -> this.onPanelDelta(false, 1))
-                .bounds(x + (stepper[0] + stepGap) * 2 + stepper[1] - stepGap, this.panelY + 80, stepper[2], 20).build();
-        this.panelColsPlusButton.setTooltip(Tooltip.create(Component.literal("Mehr Spalten (Alt+→)")));
-        this.panelCellMinusButton = Button.builder(Component.literal("−"),
-                button -> this.onPanelCellStep(-1))
-                .bounds(x, this.panelY + 106, stepper[0], 20).build();
-        this.panelCellMinusButton.setTooltip(Tooltip.create(Component.literal("Kleinere Zelle")));
-        this.panelCellValueButton = Button.builder(Component.literal("Zelle: 128"), button -> {
-                }).bounds(x + stepper[0] + stepGap, this.panelY + 106, stepper[1], 20).build();
-        this.panelCellValueButton.active = false;
-        this.panelCellPlusButton = Button.builder(Component.literal("+"),
-                button -> this.onPanelCellStep(1))
-                .bounds(x + (stepper[0] + stepGap) * 2 + stepper[1] - stepGap, this.panelY + 106, stepper[2], 20).build();
-        this.panelCellPlusButton.setTooltip(Tooltip.create(Component.literal("Größere Zelle")));
-        this.addRenderableWidget(this.panelRowsMinusButton);
-        this.addRenderableWidget(this.panelRowsValueButton);
-        this.addRenderableWidget(this.panelRowsPlusButton);
-        this.addRenderableWidget(this.panelColsMinusButton);
-        this.addRenderableWidget(this.panelColsValueButton);
-        this.addRenderableWidget(this.panelColsPlusButton);
-        this.addRenderableWidget(this.panelCellMinusButton);
-        this.addRenderableWidget(this.panelCellValueButton);
-        this.addRenderableWidget(this.panelCellPlusButton);
-
-        this.panelInfo = new StringWidget(x, this.panelY + 132, contentW, 12,
-                Component.literal(""), this.font);
-        this.addRenderableWidget(this.panelInfo);
-
-        int[] pair = UiFit.fit(new int[]{110, 110}, 8, contentW, 30, 2);
-        int buttonsY = this.panelY + 150;
-        this.panelCancelButton = Button.builder(Component.literal("Abbrechen"),
-                button -> this.closeSplitPanel())
-                .bounds(x, buttonsY, pair[0], 20).build();
-        this.panelApplyButton = Button.builder(Component.literal("Übernehmen"),
-                button -> this.applySplitPanel())
-                .bounds(x + pair[0] + pair[2], buttonsY, pair[1], 20).build();
-        this.addRenderableWidget(this.panelCancelButton);
-        this.addRenderableWidget(this.panelApplyButton);
-
-        this.refreshSplitPanel();
+    private void addShapeButtons() {
+        if (this.rowsMinusButton == null) {
+            this.rowsMinusButton = Button.builder(Component.literal("−"),
+                    button -> this.onShapeDelta(true, -1)).build();
+            this.rowsMinusButton.setTooltip(Tooltip.create(Component.literal("Weniger Zeilen (Alt+↑)")));
+            this.rowsValueButton = Button.builder(Component.literal(rowsValueLabel()),
+                    button -> {
+                    }).build();
+            this.rowsValueButton.active = false;
+            this.rowsPlusButton = Button.builder(Component.literal("+"),
+                    button -> this.onShapeDelta(true, 1)).build();
+            this.rowsPlusButton.setTooltip(Tooltip.create(Component.literal("Mehr Zeilen (Alt+↓)")));
+            this.colsMinusButton = Button.builder(Component.literal("−"),
+                    button -> this.onShapeDelta(false, -1)).build();
+            this.colsMinusButton.setTooltip(Tooltip.create(Component.literal("Weniger Spalten (Alt+←)")));
+            this.colsValueButton = Button.builder(Component.literal(colsValueLabel()),
+                    button -> {
+                    }).build();
+            this.colsValueButton.active = false;
+            this.colsPlusButton = Button.builder(Component.literal("+"),
+                    button -> this.onShapeDelta(false, 1)).build();
+            this.colsPlusButton.setTooltip(Tooltip.create(Component.literal("Mehr Spalten (Alt+→)")));
+        }
+        int y = this.height - 60;
+        int[] sub = UiFit.fit(new int[]{26, 80, 26}, 4, Math.max(1, this.stepperWidth), 18, 2);
+        int subGap = sub[3];
+        this.rowsMinusButton.setPosition(this.rowsX, y);
+        this.rowsMinusButton.setWidth(sub[0]);
+        this.rowsValueButton.setPosition(this.rowsX + sub[0] + subGap, y);
+        this.rowsValueButton.setWidth(sub[1]);
+        this.rowsPlusButton.setPosition(this.rowsX + sub[0] + subGap + sub[1] + subGap, y);
+        this.rowsPlusButton.setWidth(sub[2]);
+        this.colsMinusButton.setPosition(this.colsX, y);
+        this.colsMinusButton.setWidth(sub[0]);
+        this.colsValueButton.setPosition(this.colsX + sub[0] + subGap, y);
+        this.colsValueButton.setWidth(sub[1]);
+        this.colsPlusButton.setPosition(this.colsX + sub[0] + subGap + sub[1] + subGap, y);
+        this.colsPlusButton.setWidth(sub[2]);
+        if (!this.steppersAttached) {
+            this.addRenderableWidget(this.rowsMinusButton);
+            this.addRenderableWidget(this.rowsValueButton);
+            this.addRenderableWidget(this.rowsPlusButton);
+            this.addRenderableWidget(this.colsMinusButton);
+            this.addRenderableWidget(this.colsValueButton);
+            this.addRenderableWidget(this.colsPlusButton);
+            this.steppersAttached = true;
+        }
+        this.setShapeButtonsVisible(true);
     }
 
-    /** Bottom-row split button: opens the panel, or closes it (cancel). */
-    private void onSplitButton() {
-        if (this.splitPanelOpen) {
-            this.closeSplitPanel();
-        } else {
-            this.openSplitPanel();
-        }
+    private void setShapeButtonsVisible(boolean visible) {
+        if (this.rowsMinusButton != null) this.rowsMinusButton.visible = visible;
+        if (this.rowsValueButton != null) this.rowsValueButton.visible = visible;
+        if (this.rowsPlusButton != null) this.rowsPlusButton.visible = visible;
+        if (this.colsMinusButton != null) this.colsMinusButton.visible = visible;
+        if (this.colsValueButton != null) this.colsValueButton.visible = visible;
+        if (this.colsPlusButton != null) this.colsPlusButton.visible = visible;
     }
 
-    private void openSplitPanel() {
-        if (this.uploadActive || this.previewTexture == null) {
-            return;
+    /**
+     * Toggle cycle: Aus → 2×2 → 3×3 → Frei → Aus. The presets select the
+     * grid shape and the full frame in one click; "Frei" keeps whatever the
+     * steppers/wheel set. Manual stepper use also lands in "Frei".
+     */
+    private void onSplitToggle() {
+        int next = (this.splitMode + 1) % 4;
+        this.splitMode = next;
+        this.splitUploads = next != 0;
+        if (this.splitButton != null) {
+            this.splitButton.setMessage(Component.literal(splitToggleLabel()));
         }
-        this.splitPanelOpen = true;
-        this.panelRows = this.gridRows;
-        this.panelCols = this.gridCols;
         if (this.splitUploads) {
-            this.panelCell = this.cellSize;
-            this.panelPreset = this.derivePanelPreset();
+            if (next == 1) {
+                this.gridRows = 2;
+                this.gridCols = 2;
+            } else if (next == 2) {
+                this.gridRows = 3;
+                this.gridCols = 3;
+            }
+            this.refreshShapeLabels();
+            this.addShapeButtons();
+            if (next == 1 || next == 2) {
+                // Presets cover the whole image (full grid frame).
+                this.cellSize = this.maxCellSide();
+            }
+            this.applyShape();
         } else {
-            // First activation defaults to the 2×2 full-frame preset.
-            this.panelPreset = 1;
-            this.panelRows = 2;
-            this.panelCols = 2;
-            this.panelCell = this.maxCellSide(2, 2);
-        }
-        this.refreshSplitPanel();
-    }
-
-    private void closeSplitPanel() {
-        this.splitPanelOpen = false;
-        this.refreshSplitPanel();
-    }
-
-    /** Applies the pending panel values (or turns splitting off). */
-    private void applySplitPanel() {
-        if (!this.splitPanelOpen) {
-            return;
-        }
-        if (this.panelPreset == 0) {
-            this.splitUploads = false;
+            this.setShapeButtonsVisible(false);
             // Restore a square selection for the single upload path.
             int side = clamp(Math.min(this.selW, this.selH), MIN_SIZE, this.canvasSide);
             int centerX = this.selX + this.selW / 2;
@@ -1646,161 +1678,27 @@ public class ImageCropScreen extends Screen {
             this.selH = side;
             this.selX = clamp(centerX - side / 2, 0, this.canvasSide - side);
             this.selY = clamp(centerY - side / 2, 0, this.canvasSide - side);
-        } else {
-            this.splitUploads = true;
-            this.gridRows = this.panelRows;
-            this.gridCols = this.panelCols;
-            this.cellSize = clamp(this.panelCell, this.minCellSide(), this.maxCellSide());
-            this.applyShape();
         }
-        if (this.splitButton != null) {
-            this.splitButton.setMessage(Component.literal(splitToggleLabel()));
-        }
-        this.closeSplitPanel();
     }
 
-    /** Preset chips: 0 = Aus, 1 = 2×2 full frame, 2 = 3×3 full frame. */
-    private void onPanelPreset(int preset) {
-        if (!this.splitPanelOpen) {
-            return;
-        }
-        this.panelPreset = preset;
-        if (preset == 1) {
-            this.panelRows = 2;
-            this.panelCols = 2;
-            this.panelCell = this.maxCellSide(2, 2);
-        } else if (preset == 2) {
-            this.panelRows = 3;
-            this.panelCols = 3;
-            this.panelCell = this.maxCellSide(3, 3);
-        }
-        this.refreshSplitPanel();
+    private String rowsValueLabel() {
+        return "Zeilen: " + this.gridRows;
     }
 
-    /** Panel Zeilen/Spalten steppers (pending values, clamped 1..MAX_GRID). */
-    private void onPanelDelta(boolean rows, int delta) {
-        if (!this.splitPanelOpen) {
-            return;
-        }
-        if (rows) {
-            this.panelRows = clamp(this.panelRows + delta, 1, ImageUploader.MAX_GRID);
-        } else {
-            this.panelCols = clamp(this.panelCols + delta, 1, ImageUploader.MAX_GRID);
-        }
-        this.panelCell = clamp(this.panelCell, this.minCellSide(),
-                this.maxCellSide(this.panelRows, this.panelCols));
-        this.panelPreset = this.derivePanelPreset();
-        this.refreshSplitPanel();
+    private String colsValueLabel() {
+        return "Spalten: " + this.gridCols;
     }
 
-    /** Panel cell ladder: round sizes, with the exact cover size on top. */
-    private void onPanelCellStep(int dir) {
-        if (!this.splitPanelOpen) {
-            return;
-        }
-        int max = this.maxCellSide(this.panelRows, this.panelCols);
-        java.util.List<Integer> values = new java.util.ArrayList<>();
-        values.add(this.minCellSide());
-        for (int value : CELL_LADDER) {
-            if (value < max && !values.contains(value)) {
-                values.add(value);
-            }
-        }
-        if (!values.contains(max)) {
-            values.add(max);
-        }
-        Integer next = null;
-        for (int value : values) {
-            if (dir > 0 && value > this.panelCell && (next == null || value < next)) {
-                next = value;
-            } else if (dir < 0 && value < this.panelCell && (next == null || value > next)) {
-                next = value;
-            }
-        }
-        if (next != null) {
-            this.panelCell = next;
-        }
-        this.panelPreset = this.derivePanelPreset();
-        this.refreshSplitPanel();
-    }
-
-    /** 1/2 when the pending values are exactly a preset, else 3 (frei). */
-    private int derivePanelPreset() {
-        int max = this.maxCellSide(this.panelRows, this.panelCols);
-        if (this.panelCell >= max && this.panelRows == 2 && this.panelCols == 2) {
-            return 1;
-        }
-        if (this.panelCell >= max && this.panelRows == 3 && this.panelCols == 3) {
-            return 2;
-        }
-        return 3;
-    }
-
-    /** Syncs panel widget labels/visibility with the pending values. */
-    private void refreshSplitPanel() {
-        boolean visible = this.splitPanelOpen;
-        if (this.panelPresetOffButton == null) {
-            return;
-        }
-        this.panelPresetOffButton.visible = visible;
-        this.panelPreset2Button.visible = visible;
-        this.panelPreset3Button.visible = visible;
-        this.panelRowsMinusButton.visible = visible;
-        this.panelRowsValueButton.visible = visible;
-        this.panelRowsPlusButton.visible = visible;
-        this.panelColsMinusButton.visible = visible;
-        this.panelColsValueButton.visible = visible;
-        this.panelColsPlusButton.visible = visible;
-        this.panelCellMinusButton.visible = visible;
-        this.panelCellValueButton.visible = visible;
-        this.panelCellPlusButton.visible = visible;
-        this.panelInfo.visible = visible;
-        this.panelCancelButton.visible = visible;
-        this.panelApplyButton.visible = visible;
-        if (!visible) {
-            return;
-        }
-        this.panelPresetOffButton.active = this.panelPreset != 0;
-        this.panelPreset2Button.active = this.panelPreset != 1;
-        this.panelPreset3Button.active = this.panelPreset != 2;
-        this.panelRowsValueButton.setMessage(Component.literal("Zeilen: " + this.panelRows));
-        this.panelColsValueButton.setMessage(Component.literal("Spalten: " + this.panelCols));
-        this.panelCellValueButton.setMessage(Component.literal("Zelle: " + this.panelCell));
-        String text;
-        boolean shortage = false;
-        if (this.panelPreset == 0) {
-            text = "Keine Aufteilung.";
-        } else {
-            int count = this.panelRows * this.panelCols;
-            text = count + " Bilder · Zelle " + this.panelCell + "×" + this.panelCell;
-            if (this.slotLimit > 0 && this.slotCount >= 0) {
-                int free = this.slotLimit - this.slotCount;
-                if (count > free) {
-                    text += " · Plätze fehlen (" + free + " frei)";
-                    shortage = true;
-                } else if (free - count <= 2) {
-                    text += " · noch " + free + " Plätze frei";
-                }
-            }
-        }
-        this.panelInfo.setMessage(Component.literal(text)
-                .withStyle(shortage ? ChatFormatting.RED : ChatFormatting.GRAY));
-    }
-
-    /** Alt+arrows outside the panel: adjust the applied grid directly. */
-    private void onAltGridDelta(boolean rows, int delta) {
-        if (!this.splitUploads) {
-            return;
-        }
+    /** Stepper: clamped to 1..MAX_GRID (no wrap-around). Manual use switches a preset to "Frei". */
+    private void onShapeDelta(boolean rows, int delta) {
         if (rows) {
             this.gridRows = clamp(this.gridRows + delta, 1, ImageUploader.MAX_GRID);
         } else {
             this.gridCols = clamp(this.gridCols + delta, 1, ImageUploader.MAX_GRID);
         }
+        this.refreshShapeLabels();
+        this.noteGridEditedManually();
         this.applyGridClamp();
-        if (this.splitButton != null) {
-            this.splitButton.setMessage(Component.literal(splitToggleLabel()));
-        }
     }
 
     private void onConfirm() {
@@ -1884,13 +1782,8 @@ public class ImageCropScreen extends Screen {
      * transparent bands where the aspects differ).
      */
     private int maxCellSide() {
-        return this.maxCellSide(this.gridRows, this.gridCols);
-    }
-
-    /** Cover cell side for an arbitrary grid shape (split panel presets). */
-    private int maxCellSide(int rows, int cols) {
-        int fitW = ceilDiv(this.imageWidth, cols);
-        int fitH = ceilDiv(this.imageHeight, rows);
+        int fitW = ceilDiv(this.imageWidth, this.gridCols);
+        int fitH = ceilDiv(this.imageHeight, this.gridRows);
         return Math.max(Math.max(fitW, fitH), MIN_SIZE);
     }
 
