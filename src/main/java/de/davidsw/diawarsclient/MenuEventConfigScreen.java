@@ -615,7 +615,9 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             e.item(row.icon(), row.x(), row.y());
         }
         for (EffectIconRow row : this.effectIconRows) {
-            e.blit(RenderPipelines.GUI_TEXTURED, row.texture(), row.x(), row.y(), 0F, 0F, 18, 18, 18, 18, 18, 18);
+            // Mob-effect icons are atlas sprites (Hud.getMobEffectSprite), not standalone
+            // textures: a plain blit by path shows the missing-texture placeholder.
+            e.blitSprite(RenderPipelines.GUI_TEXTURED, row.texture(), row.x(), row.y(), 18, 18);
         }
         JsonObject d = MenuCache.get("event_config", fetchFilter());
         if (d == null) e.centeredText(this.font, Component.literal("Lade..."), this.width / 2, this.height / 2, 0xFFAAAAAA);
