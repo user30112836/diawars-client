@@ -289,6 +289,68 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         return cy;
     }
 
+    private record Preset(String key, String label, Runnable press) {}
+
+    /** Direct-choice preset grid (like the gamemode picker); the current value is disabled with a "• ". */
+    private int addPresetGrid(int x, int cy, int w, int top, int bottom, List<Preset> presets, String currentKey, int cols) {
+        int[] widths = new int[cols];
+        java.util.Arrays.fill(widths, w / cols);
+        int[] fit = UiFit.fit(widths, 4, w, 60, 2);
+        int gap = fit[fit.length - 1];
+        for (int i = 0; i < presets.size(); i += cols) {
+            int drawY = top + cy - scrollOffset;
+            if (drawY >= top && drawY + 20 <= bottom) {
+                for (int col = 0; col < cols && i + col < presets.size(); col++) {
+                    Preset preset = presets.get(i + col);
+                    boolean active = preset.key().equals(currentKey);
+                    String label = (active ? "\u2022 " : "") + preset.label();
+                    Button b = Button.builder(Component.literal(cut(label, Math.max(0, fit[col] - 8))),
+                            p -> preset.press().run())
+                            .bounds(x + col * (fit[0] + gap), drawY, fit[col], 20).build();
+                    b.active = !active;
+                    b.setTooltip(Tooltip.create(Component.literal(active
+                            ? "Aktuelle Einstellung"
+                            : "Auf " + preset.label() + " setzen")));
+                    this.addRenderableWidget(b);
+                }
+            }
+            cy += 24;
+        }
+        return cy;
+    }
+
+    private void sendTimeFixed(boolean fixed) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "time_fixed_set");
+        o.addProperty("fixed", fixed);
+        MenuCache.action(o);
+    }
+
+    private void sendTimePreset(int ticks) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "time_preset");
+        o.addProperty("ticks", ticks);
+        MenuCache.action(o);
+    }
+
+    private void sendWeatherFixed(boolean fixed) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "weather_fixed_set");
+        o.addProperty("fixed", fixed);
+        MenuCache.action(o);
+    }
+
+    private void sendWeatherPreset(String weather) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "weather_preset");
+        o.addProperty("weather", weather);
+        MenuCache.action(o);
+    }
+
     private void sendGamemodeSet(String mode) {
         JsonObject o = new JsonObject();
         o.addProperty("menu", "event_config");
@@ -305,21 +367,38 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         boolean adv = getBool(d, "advanceTime", true);
         int fixedTime = getInt(d, "fixedTime", 0);
         cy = addHeader(x, cy, w, top, bottom, "Tageszeit");
-        cy = addFullButton(x, cy, w, top, bottom,
-                "Zeit: " + (adv ? "L\u00e4uft normal" : "Fixiert (" + fixedTime + " Ticks)"),
-                adv ? "clock" : "sunflower",
-                adv ? "Die Tageszeit l\u00e4uft normal weiter \u2013 klicken zum Fixieren"
-                    : "Die Tageszeit ist fixiert \u2013 klicken zum Laufenlassen",
-                true, () -> sendAction("time_mode"));
+        cy = addCheckboxRow(x, cy, w, top, bottom, "Tageszeit fixieren", "clock",
+                "Fixiert die Tageszeit auf die gew\u00e4hlte Uhrzeit \u2013 sonst l\u00e4uft sie normal weiter.",
+                !adv, (box, selected) -> sendTimeFixed(selected));
         if (!adv) {
-            String clock = clockLabel(fixedTime);
-            int stepW = 64;
-            int midW = w - stepW * 2 - 8;
-            cy = addStepperRow(x, cy, w, top, bottom,
-                    new StepperSpec("-1000", () -> sendDelta(-1000), "1000 Ticks zur\u00fcck"),
-                    new StepperSpec(clock, null, "Fixierte Tageszeit: " + fixedTime + " Ticks (" + clock + ")"),
-                    new StepperSpec("+1000", () -> sendDelta(1000), "1000 Ticks vor"),
-                    stepW, midW);
+            int[] ticks = {0, 3000, 6000, 12000, 14000, 18000};
+            String[] names = {"Sonnenaufgang", "Vormittag", "Mittag", "Sonnenuntergang", "Abend", "Mitternacht"};
+            List<Preset> presets = new ArrayList<>();
+            boolean matchesPreset = false;
+            for (int i = 0; i < ticks.length; i++) {
+                int t = ticks[i];
+                if (t == fixedTime) matchesPreset = true;
+                presets.add(new Preset(String.valueOf(t), names[i] + " \u00b7 " + clockOnly(t), () -> sendTimePreset(t)));
+            }
+            cy = addPresetGrid(x, cy, w, top, bottom, presets, String.valueOf(fixedTime), 2);
+            if (!matchesPreset) {
+                cy = addNote(x, cy, w, top, bottom,
+                        "Aktuell: " + clockLabel(fixedTime) + " (keine Vorlage) \u2013 eine Vorlage w\u00e4hlen \u00fcberschreibt die Zeit.");
+            }
+        }
+
+        String fixedWeather = getStr(d, "fixedWeather", "");
+        boolean weatherFixed = !fixedWeather.isEmpty();
+        cy = addHeader(x, cy, w, top, bottom, "Wetter");
+        cy = addCheckboxRow(x, cy, w, top, bottom, "Wetter fixieren", "lightning_rod",
+                "Fixiert das Wetter auf die gew\u00e4hlte Einstellung \u2013 sonst wechselt es normal weiter.",
+                weatherFixed, (box, selected) -> sendWeatherFixed(selected));
+        if (weatherFixed) {
+            List<Preset> presets = List.of(
+                    new Preset("CLEAR", "Klar", () -> sendWeatherPreset("CLEAR")),
+                    new Preset("RAIN", "Regen", () -> sendWeatherPreset("RAIN")),
+                    new Preset("THUNDER", "Gewitter", () -> sendWeatherPreset("THUNDER")));
+            cy = addPresetGrid(x, cy, w, top, bottom, presets, fixedWeather, 3);
         }
 
         boolean hasCustomInv = getBool(d, "hasCustomInventory", false);
@@ -630,12 +709,17 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         MenuCache.action(o);
     }
 
-    /** Minecraft ticks -> clock time (0 ticks = 06:00). */
-    private static String clockLabel(int ticks) {
+    /** Minecraft ticks -> "HH:mm" clock time (0 ticks = 06:00). */
+    private static String clockOnly(int ticks) {
         int t = ((ticks % 24000) + 24000) % 24000;
         int hour = (t / 1000 + 6) % 24;
         int minute = (t % 1000) * 60 / 1000;
-        return t + " Ticks \u00b7 " + String.format("%02d:%02d", hour, minute);
+        return String.format("%02d:%02d", hour, minute);
+    }
+
+    private static String clockLabel(int ticks) {
+        int t = ((ticks % 24000) + 24000) % 24000;
+        return t + " Ticks \u00b7 " + clockOnly(t);
     }
 
     private static String gameModeName(String mode) {
