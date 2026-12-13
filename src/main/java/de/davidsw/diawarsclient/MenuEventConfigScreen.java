@@ -372,15 +372,19 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             int midW = w - stepW * 2 - 8;
             String icon = EFFECT_ICONS.getOrDefault(type, "potion");
             cy = addStepperRow(x, cy, w, top, bottom,
-                    new StepperSpec("\u2013", () -> sendEffect(type, true), "Stufe verringern"),
+                    new StepperSpec("\u2013", () -> sendEffect(type, true), "Stufe verringern", level > 0),
                     new StepperSpec(midLabel, null, type + ": Stufe " + level + " von 5"),
-                    new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. 5)"),
+                    new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. 5)", level < 5),
                     stepW, midW, icon);
         }
         return cy;
     }
 
-    private record StepperSpec(String label, Runnable press, String tooltip) {}
+    private record StepperSpec(String label, Runnable press, String tooltip, boolean enabled) {
+        StepperSpec(String label, Runnable press, String tooltip) {
+            this(label, press, tooltip, press != null);
+        }
+    }
 
     /** One [-][display][+] row; press == null renders the middle as a disabled display button. */
     private int addStepperRow(int x, int cy, int w, int top, int bottom,
@@ -396,6 +400,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         if (drawY >= top && drawY + 20 <= bottom) {
             Button lb = Button.builder(Component.literal(cut(left.label(), stepW - 6)), p -> left.press().run())
                     .bounds(x, drawY, stepW, 20).build();
+            lb.active = left.enabled();
             if (left.tooltip() != null) lb.setTooltip(Tooltip.create(Component.literal(left.tooltip())));
             this.addRenderableWidget(lb);
 
@@ -408,6 +413,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
             Button rb = Button.builder(Component.literal(cut(right.label(), stepW - 6)), p -> right.press().run())
                     .bounds(x + stepW + 4 + midW + 4, drawY, stepW, 20).build();
+            rb.active = right.enabled();
             if (right.tooltip() != null) rb.setTooltip(Tooltip.create(Component.literal(right.tooltip())));
             this.addRenderableWidget(rb);
         }
