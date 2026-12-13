@@ -34,20 +34,46 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     private static final int TAB_GAMERULES = 1;
     private static final int TAB_EFFECTS = 2;
 
-    private static final Map<String, String> GAMERULE_ICONS = Map.of(
-            "keep-inventory", "totem_of_undying",
-            "mob-griefing", "creeper_head",
-            "mob-drops", "rotten_flesh",
-            "advance-weather", "water_bucket",
-            "block-drops", "cobblestone");
-    private static final Map<String, String> EFFECT_ICONS = Map.of(
-            "SPEED", "sugar",
-            "JUMP_BOOST", "rabbit_foot",
-            "NIGHT_VISION", "golden_carrot",
-            "FIRE_RESISTANCE", "magma_cream",
-            "RESISTANCE", "shield",
-            "STRENGTH", "blaze_powder",
-            "SATURATION", "cooked_beef");
+    private static final Map<String, String> GAMERULE_ICONS = Map.ofEntries(
+            Map.entry("keep-inventory", "totem_of_undying"),
+            Map.entry("mob-griefing", "creeper_head"),
+            Map.entry("mob-drops", "rotten_flesh"),
+            Map.entry("advance-weather", "water_bucket"),
+            Map.entry("block-drops", "cobblestone"),
+            Map.entry("immediate-respawn", "respawn_anchor"),
+            Map.entry("natural-regeneration", "golden_carrot"),
+            Map.entry("fall-damage", "feather"),
+            Map.entry("fire-damage", "fire_charge"),
+            Map.entry("drowning-damage", "pufferfish"),
+            Map.entry("freeze-damage", "powder_snow_bucket"),
+            Map.entry("tnt-explodes", "tnt"),
+            Map.entry("projectiles-can-break-blocks", "arrow"),
+            Map.entry("spawn-monsters", "zombie_head"),
+            Map.entry("locator-bar", "compass"),
+            Map.entry("show-death-messages", "skeleton_skull"),
+            Map.entry("spawn-phantoms", "phantom_membrane"),
+            Map.entry("spawn-wardens", "sculk"),
+            Map.entry("raids", "ominous_bottle"),
+            Map.entry("spawner-blocks-work", "spawner"),
+            Map.entry("lava-source-conversion", "lava_bucket"),
+            Map.entry("water-source-conversion", "water_bucket"));
+    private static final Map<String, String> EFFECT_ICONS = Map.ofEntries(
+            Map.entry("SPEED", "sugar"),
+            Map.entry("JUMP_BOOST", "rabbit_foot"),
+            Map.entry("NIGHT_VISION", "golden_carrot"),
+            Map.entry("FIRE_RESISTANCE", "magma_cream"),
+            Map.entry("RESISTANCE", "shield"),
+            Map.entry("STRENGTH", "blaze_powder"),
+            Map.entry("SATURATION", "cooked_beef"),
+            Map.entry("HASTE", "golden_pickaxe"),
+            Map.entry("REGENERATION", "ghast_tear"),
+            Map.entry("WATER_BREATHING", "turtle_helmet"),
+            Map.entry("SLOW_FALLING", "feather"),
+            Map.entry("GLOWING", "glow_ink_sac"),
+            Map.entry("ABSORPTION", "golden_apple"),
+            Map.entry("HEALTH_BOOST", "enchanted_golden_apple"),
+            Map.entry("CONDUIT_POWER", "nautilus_shell"),
+            Map.entry("INVISIBILITY", "fermented_spider_eye"));
 
     private static final int RESET_ARM_TICKS = 100;
 
@@ -358,7 +384,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
     private int renderEffects(JsonObject d, int x, int cy, int w, int top, int bottom) {
         cy = addHeader(x, cy, w, top, bottom, "Effekte");
-        cy = addNote(x, cy, w, top, bottom, "Dauereffekte f\u00fcr Beitretende \u2013 Stufe 0 bis 5 (\u2013/+).");
+        cy = addNote(x, cy, w, top, bottom, "Dauereffekte f\u00fcr Beitretende \u2013 Stufe 0 bis zum Maximum je Effekt (\u2013/+).");
         JsonArray effects = arr(d, "effects");
         for (JsonElement el : effects) {
             if (!el.isJsonObject()) continue;
@@ -366,15 +392,17 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             String type = getStr(ef, "type", "");
             String label = getStr(ef, "label", type);
             int level = getInt(ef, "level", 0);
-            String pips = "\u25cf".repeat(Math.max(0, Math.min(5, level))) + "\u25cb".repeat(Math.max(0, 5 - Math.max(0, Math.min(5, level))));
+            int maxLevel = Math.max(1, getInt(ef, "maxLevel", 5));
+            int filled = Math.max(0, Math.min(maxLevel, level));
+            String pips = "\u25cf".repeat(filled) + "\u25cb".repeat(maxLevel - filled);
             String midLabel = label + " \u2013 " + (level == 0 ? "Aus" : "Stufe " + level + " " + pips);
             int stepW = 36;
             int midW = w - stepW * 2 - 8;
             String icon = EFFECT_ICONS.getOrDefault(type, "potion");
             cy = addStepperRow(x, cy, w, top, bottom,
                     new StepperSpec("\u2013", () -> sendEffect(type, true), "Stufe verringern", level > 0),
-                    new StepperSpec(midLabel, null, type + ": Stufe " + level + " von 5"),
-                    new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. 5)", level < 5),
+                    new StepperSpec(midLabel, null, type + ": Stufe " + level + " von " + maxLevel),
+                    new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. " + maxLevel + ")", level < maxLevel),
                     stepW, midW, icon);
         }
         return cy;
