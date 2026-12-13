@@ -127,7 +127,7 @@ public class MenuEventsScreen extends MenuBaseScreen {
                         () -> confirmSubmit(sessionEventName), false),
                 new ActionSpec("L\u00f6schen", "barrier", inBuild,
                         inBuild ? "L\u00f6scht dein aktuelles Event endg\u00fcltig (mit R\u00fcckfrage)" : buildOnly,
-                        () -> confirmDelete(sessionEventName), true));
+                        () -> confirmDelete(sessionEventName), false));
         y += 24;
         addActionPair(x, y, w,
                 new ActionSpec("Konfigurieren", "comparator", inBuild,
