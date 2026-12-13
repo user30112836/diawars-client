@@ -10,12 +10,15 @@ import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -57,27 +60,13 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             Map.entry("spawner-blocks-work", "spawner"),
             Map.entry("lava-source-conversion", "lava_bucket"),
             Map.entry("water-source-conversion", "water_bucket"));
-    private static final Map<String, String> EFFECT_ICONS = Map.ofEntries(
-            Map.entry("SPEED", "sugar"),
-            Map.entry("JUMP_BOOST", "rabbit_foot"),
-            Map.entry("NIGHT_VISION", "golden_carrot"),
-            Map.entry("FIRE_RESISTANCE", "magma_cream"),
-            Map.entry("RESISTANCE", "shield"),
-            Map.entry("STRENGTH", "blaze_powder"),
-            Map.entry("SATURATION", "cooked_beef"),
-            Map.entry("HASTE", "golden_pickaxe"),
-            Map.entry("REGENERATION", "ghast_tear"),
-            Map.entry("WATER_BREATHING", "turtle_helmet"),
-            Map.entry("SLOW_FALLING", "feather"),
-            Map.entry("GLOWING", "glow_ink_sac"),
-            Map.entry("ABSORPTION", "golden_apple"),
-            Map.entry("HEALTH_BOOST", "enchanted_golden_apple"),
-            Map.entry("CONDUIT_POWER", "nautilus_shell"),
-            Map.entry("INVISIBILITY", "fermented_spider_eye"));
-
     private static final int RESET_ARM_TICKS = 100;
+    // Footer space below the paginated rows: gamerules note+bulk+reset, effects reset.
+    private static final int FOOTER_RULES_H = 74;
+    private static final int FOOTER_EFFECTS_H = 30;
 
     private record IconRow(ItemStack icon, int x, int y) {}
+    private record EffectIconRow(Identifier texture, int x, int y) {}
 
     private JsonObject lastData;
     private int refetchIn = 40;
@@ -86,27 +75,64 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     private int maxScroll = 0;
     private boolean resetArmed = false;
     private int resetArmTicks = 0;
+    private int rulesPage = 0;
+    private int effectsPage = 0;
+    private int rulesTotalPages = 1;
+    private int effectsTotalPages = 1;
     private final List<IconRow> iconRows = new ArrayList<>();
+    private final List<EffectIconRow> effectIconRows = new ArrayList<>();
+
+    /** Section filter: paginated tabs ask for their slice ("rules:<page>"), Allgemein everything. */
+    private String fetchFilter() {
+        return switch (tab) {
+            case TAB_GAMERULES -> "rules:" + rulesPage;
+            case TAB_EFFECTS -> "effects:" + effectsPage;
+            default -> "";
+        };
+    }
+
+    private int footerHeight() {
+        return tab == TAB_GAMERULES ? FOOTER_RULES_H : tab == TAB_EFFECTS ? FOOTER_EFFECTS_H : 0;
+    }
+
+    private int rowsBottom() {
+        return this.height - 28 - 6 - footerHeight();
+    }
+
+    /** Rows fitting this GUI height, reported to the server (gallery-style handshake, capped like theirs). */
+    private int fitRows() {
+        int rowsTop = 62 + 16 + (tab == TAB_EFFECTS ? 16 : 0);
+        return Math.min(12, Math.max(1, (rowsBottom() - rowsTop + 4) / 24));
+    }
+
+    private int currentPage() {
+        return tab == TAB_GAMERULES ? rulesPage : effectsPage;
+    }
+
+    private int currentTotalPages() {
+        return tab == TAB_GAMERULES ? rulesTotalPages : effectsTotalPages;
+    }
 
     public MenuEventConfigScreen(Screen parent) { super("Event-Konfiguration", parent); }
 
     @Override protected void init() {
         this.clearWidgets(); this.clearIcons();
-        MenuCache.fetch("event_config", "");
-        JsonObject d = MenuCache.get("event_config", "");
+        MenuCache.pageSize(fitRows());
+        MenuCache.fetch("event_config", fetchFilter());
+        JsonObject d = MenuCache.get("event_config", fetchFilter());
         lastData = d;
         if (d != null) render(d);
         else addBackButton(this.height - 34);
     }
 
     @Override public void tick() {
-        if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("event_config", ""); }
+        if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("event_config", fetchFilter()); }
         if (resetArmed && --resetArmTicks <= 0) {
             resetArmed = false;
-            JsonObject cur = MenuCache.get("event_config", "");
+            JsonObject cur = MenuCache.get("event_config", fetchFilter());
             if (cur != null) render(cur);
         }
-        JsonObject d = MenuCache.get("event_config", "");
+        JsonObject d = MenuCache.get("event_config", fetchFilter());
         if (d == null || (lastData != null && d.toString().equals(lastData.toString()))) return;
         lastData = d;
         this.clearWidgets(); this.clearIcons();
@@ -119,7 +145,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             int next = Math.max(0, Math.min(maxScroll, scrollOffset - (int)(scrollY * 12)));
             if (next != scrollOffset) {
                 scrollOffset = next;
-                JsonObject d = MenuCache.get("event_config", "");
+                JsonObject d = MenuCache.get("event_config", fetchFilter());
                 if (d != null) { this.clearWidgets(); this.clearIcons(); render(d); }
             }
             return true;
@@ -132,16 +158,47 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         tab = target;
         scrollOffset = 0;
         maxScroll = 0;
-        JsonObject d = MenuCache.get("event_config", "");
+        MenuCache.pageSize(fitRows());
+        MenuCache.fetch("event_config", fetchFilter());
+        lastData = null;
+        JsonObject d = MenuCache.get("event_config", fetchFilter());
         this.clearWidgets(); this.clearIcons();
+        if (d != null) render(d);
+        else addBackButton(this.height - 34);
+    }
+
+    /** Page selector press (vault-selection style): fetch the new slice of the current tab. */
+    private void changePage(int delta) {
+        if (tab == TAB_GAMERULES) {
+            rulesPage = Math.max(0, rulesPage + delta);
+        } else if (tab == TAB_EFFECTS) {
+            effectsPage = Math.max(0, effectsPage + delta);
+        } else {
+            return;
+        }
+        lastData = null;
+        MenuCache.fetch("event_config", fetchFilter());
+        this.clearWidgets(); this.clearIcons();
+        JsonObject d = MenuCache.get("event_config", fetchFilter());
         if (d != null) render(d);
         else addBackButton(this.height - 34);
     }
 
     private void render(JsonObject d) {
         this.iconRows.clear();
+        this.effectIconRows.clear();
         if (d == null) { addBackButton(this.height - 34); return; }
         if (!getBool(d, "available", false)) { addBackButton(this.height - 34); return; }
+        // Sync paging state from the server slice for the visible tab.
+        if (d.has("page") && d.get("page").isJsonPrimitive()) {
+            if (tab == TAB_GAMERULES) {
+                rulesPage = getInt(d, "page", rulesPage);
+                rulesTotalPages = Math.max(1, getInt(d, "totalPages", 1));
+            } else if (tab == TAB_EFFECTS) {
+                effectsPage = getInt(d, "page", effectsPage);
+                effectsTotalPages = Math.max(1, getInt(d, "totalPages", 1));
+            }
+        }
         int w = Math.min(360, this.width - margin * 2);
         int x = (this.width - w) / 2;
 
@@ -162,20 +219,41 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         }
 
         int top = 62;
-        int bottom = this.height - 38;
-        int viewportH = Math.max(20, bottom - top);
-        int cy = 0;
         if (tab == TAB_GENERAL) {
-            cy = renderGeneral(d, x, cy, w, top, bottom);
+            int bottom = this.height - 38;
+            int cy = renderGeneral(d, x, 0, w, top, bottom);
+            int viewportH = Math.max(20, bottom - top);
+            maxScroll = Math.max(0, cy - viewportH);
+            scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
         } else if (tab == TAB_GAMERULES) {
-            cy = renderGamerules(d, x, cy, w, top, bottom);
+            maxScroll = 0;
+            scrollOffset = 0;
+            renderGamerules(d, x, 0, w, top, rowsBottom());
+            addPageSelector();
         } else {
-            cy = renderEffects(d, x, cy, w, top, bottom);
+            maxScroll = 0;
+            scrollOffset = 0;
+            renderEffects(d, x, 0, w, top, rowsBottom());
+            addPageSelector();
         }
-
-        maxScroll = Math.max(0, cy - viewportH);
-        scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
         addBackButton(this.height - 34);
+    }
+
+    /** Small &lt; x/y &gt; selector at the bottom center, like the vault selection list. */
+    private void addPageSelector() {
+        int navY = this.height - 28;
+        int navW = 24;
+        int navGap = 6;
+        int labelW = 48;
+        int nx = (this.width - (navW * 2 + navGap * 2 + labelW)) / 2;
+        Button prev = Button.builder(Component.literal("<"), p -> changePage(-1))
+                .bounds(nx, navY, navW, 20).build();
+        prev.active = currentPage() > 0;
+        Button next = Button.builder(Component.literal(">"), p -> changePage(1))
+                .bounds(nx + navW + navGap + labelW + navGap, navY, navW, 20).build();
+        next.active = currentPage() < currentTotalPages() - 1;
+        this.addRenderableWidget(prev);
+        this.addRenderableWidget(next);
     }
 
     private int renderGeneral(JsonObject d, int x, int cy, int w, int top, int bottom) {
@@ -245,6 +323,8 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             return cy;
         }
 
+        // Paginated: bottom is the rows area; note/bulk/reset live in the footer below it.
+        int footerBottom = bottom + FOOTER_RULES_H;
         int enabledCount = 0;
         boolean isDefault = true;
         for (JsonElement el : rules) {
@@ -256,15 +336,16 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     : !"keep-inventory".equals(getStr(r, "key", ""));
             if (getBool(r, "enabled", true) != dflt) isDefault = false;
         }
+        // Full-set aggregates from the server (the slice alone would mislead count/bulk/reset).
+        int totalRules = getInt(d, "total", rules.size());
+        int enabledTotal = d.has("enabledCount") ? getInt(d, "enabledCount", enabledCount) : enabledCount;
+        if (d.has("isDefault") && d.get("isDefault").isJsonPrimitive()) {
+            isDefault = d.get("isDefault").getAsBoolean();
+        }
         if (isDefault) resetArmed = false;
 
-        // Center vertically when everything fits (border/sidebar pattern).
-        int contentH = 16 + rules.size() * 24 + 16 + 4 + 24 + 6 + 24;
-        int viewportH = Math.max(20, bottom - top);
-        if (contentH < viewportH) cy += (viewportH - contentH) / 2;
-
         cy = addHeader(cx, cy, controlW, top, bottom,
-                "Spielregeln (" + enabledCount + "/" + rules.size() + ")");
+                "Spielregeln (" + enabledTotal + "/" + totalRules + ")");
         for (JsonElement el : rules) {
             if (!el.isJsonObject()) continue;
             JsonObject r = el.getAsJsonObject();
@@ -277,7 +358,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     description.isBlank() ? key : key + "\n" + description,
                     en, (box, selected) -> sendGamerule(key, selected));
         }
-        cy = addYellowNote(cx, cy, controlW, top, bottom,
+        cy = addYellowNote(cx, cy, controlW, top, footerBottom,
                 "Hinweis: Spielregeln wirken f\u00fcr die ganze Event-Welt.");
 
         // Bulk toggles.
@@ -285,15 +366,15 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         int bulkGap = 4;
         int bulkW = Math.max(20, (controlW - bulkGap) / 2);
         int bulkY = top + cy - scrollOffset;
-        if (bulkY >= top && bulkY + 20 <= bottom) {
+        if (bulkY >= top && bulkY + 20 <= footerBottom) {
             Button allOn = Button.builder(Component.literal(cut("Alle an", bulkW - 10)),
                     b -> sendGamerulesSetAll(true)).bounds(cx, bulkY, bulkW, 20).build();
-            allOn.active = enabledCount < rules.size();
+            allOn.active = enabledTotal < totalRules;
             allOn.setTooltip(Tooltip.create(Component.literal("Alle Spielregeln einschalten")));
             this.addRenderableWidget(allOn);
             Button allOff = Button.builder(Component.literal(cut("Alle aus", bulkW - 10)),
                     b -> sendGamerulesSetAll(false)).bounds(cx + bulkW + bulkGap, bulkY, bulkW, 20).build();
-            allOff.active = enabledCount > 0;
+            allOff.active = enabledTotal > 0;
             allOff.setTooltip(Tooltip.create(Component.literal("Alle Spielregeln ausschalten")));
             this.addRenderableWidget(allOff);
         }
@@ -302,7 +383,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         // Guarded reset (two-click arm like border/sidebar).
         cy += 6;
         int resetY = top + cy - scrollOffset;
-        if (resetY >= top && resetY + 20 <= bottom) {
+        if (resetY >= top && resetY + 20 <= footerBottom) {
             String resetText = resetArmed ? "Wirklich zur\u00fccksetzen?" : "Auf Standard zur\u00fccksetzen";
             MutableComponent resetLabel = Component.literal(cut(resetText, controlW - 10));
             if (resetArmed) resetLabel.withStyle(ChatFormatting.RED);
@@ -390,36 +471,40 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     }
 
     private int renderEffects(JsonObject d, int x, int cy, int w, int top, int bottom) {
-        cy = addHeader(x, cy, w, top, bottom, "Effekte");
-        cy = addNote(x, cy, w, top, bottom, "Dauereffekte f\u00fcr Beitretende \u2013 Stufe 0 bis zum Maximum je Effekt (\u2013/+).");
         JsonArray effects = arr(d, "effects");
-        boolean anyActive = false;
+        int pageActiveCount = 0;
+        for (JsonElement el : effects) {
+            if (el.isJsonObject() && getInt(el.getAsJsonObject(), "level", 0) > 0) pageActiveCount++;
+        }
+        int totalEffects = getInt(d, "total", effects.size());
+        int activeTotal = d.has("enabledCount") ? getInt(d, "enabledCount", pageActiveCount) : pageActiveCount;
+        cy = addHeader(x, cy, w, top, bottom, "Effekte (" + activeTotal + "/" + totalEffects + ")");
+        cy = addNote(x, cy, w, top, bottom, "Dauereffekte f\u00fcr Beitretende \u2013 Stufe 0 bis zum Maximum je Effekt (\u2013/+).");
+        boolean anyActive = activeTotal > 0;
         for (JsonElement el : effects) {
             if (!el.isJsonObject()) continue;
             JsonObject ef = el.getAsJsonObject();
             String type = getStr(ef, "type", "");
             String label = getStr(ef, "label", type);
             int level = getInt(ef, "level", 0);
-            if (level > 0) anyActive = true;
             int maxLevel = Math.max(1, getInt(ef, "maxLevel", 5));
             int filled = Math.max(0, Math.min(maxLevel, level));
             String pips = "\u25cf".repeat(filled) + "\u25cb".repeat(maxLevel - filled);
             String midLabel = label + " \u2013 " + (level == 0 ? "Aus" : "Stufe " + level + " " + pips);
             int stepW = 36;
             int midW = w - stepW * 2 - 8;
-            String icon = EFFECT_ICONS.getOrDefault(type, "potion");
             cy = addStepperRow(x, cy, w, top, bottom,
                     new StepperSpec("\u2013", () -> sendEffect(type, true), "Stufe verringern", level > 0),
                     new StepperSpec(midLabel, null, type + ": Stufe " + level + " von " + maxLevel),
                     new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. " + maxLevel + ")", level < maxLevel),
-                    stepW, midW, icon);
+                    stepW, midW, effectTexture(type));
         }
 
         // Guarded reset like the Spielregeln tab: clears every configured effect.
         if (!anyActive) resetArmed = false;
         cy += 6;
         int resetY = top + cy - scrollOffset;
-        if (resetY >= top && resetY + 20 <= bottom) {
+        if (resetY >= top && resetY + 20 <= bottom + FOOTER_EFFECTS_H) {
             String resetText = resetArmed ? "Wirklich zur\u00fccksetzen?" : "Effekte zur\u00fccksetzen";
             MutableComponent resetLabel = Component.literal(cut(resetText, w - 10));
             if (resetArmed) resetLabel.withStyle(ChatFormatting.RED);
@@ -452,12 +537,18 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     private int addStepperRow(int x, int cy, int w, int top, int bottom,
                               StepperSpec left, StepperSpec mid, StepperSpec right,
                               int stepW, int midW) {
-        return addStepperRow(x, cy, w, top, bottom, left, mid, right, stepW, midW, null);
+        return addStepperRow(x, cy, w, top, bottom, left, mid, right, stepW, midW, (Identifier) null);
+    }
+
+    /** The actual vanilla mob-effect sprite texture for a type (18x18 in textures/mob_effect/). */
+    private static Identifier effectTexture(String type) {
+        return Identifier.fromNamespaceAndPath("minecraft",
+                "mob_effect/" + type.toLowerCase(Locale.ROOT));
     }
 
     private int addStepperRow(int x, int cy, int w, int top, int bottom,
                               StepperSpec left, StepperSpec mid, StepperSpec right,
-                              int stepW, int midW, String midIcon) {
+                              int stepW, int midW, Identifier effectTexture) {
         int drawY = top + cy - scrollOffset;
         if (drawY >= top && drawY + 20 <= bottom) {
             Button lb = Button.builder(Component.literal(cut(left.label(), stepW - 6)), p -> left.press().run())
@@ -470,8 +561,10 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     .bounds(x + stepW + 4, drawY, midW, 20).build();
             mb.active = false;
             if (mid.tooltip() != null) mb.setTooltip(Tooltip.create(Component.literal(mid.tooltip())));
-            if (midIcon != null && !midIcon.isEmpty()) this.addIconButton(mb, midIcon);
-            else this.addRenderableWidget(mb);
+            if (effectTexture != null) {
+                this.effectIconRows.add(new EffectIconRow(effectTexture, x + stepW + 4 + 4, drawY + 1));
+            }
+            this.addRenderableWidget(mb);
 
             Button rb = Button.builder(Component.literal(cut(right.label(), stepW - 6)), p -> right.press().run())
                     .bounds(x + stepW + 4 + midW + 4, drawY, stepW, 20).build();
@@ -562,9 +655,16 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         for (IconRow row : this.iconRows) {
             e.item(row.icon(), row.x(), row.y());
         }
-        JsonObject d = MenuCache.get("event_config", "");
+        for (EffectIconRow row : this.effectIconRows) {
+            e.blit(RenderPipelines.GUI_TEXTURED, row.texture(), row.x(), row.y(), 0F, 0F, 18, 18, 18, 18, 18, 18);
+        }
+        JsonObject d = MenuCache.get("event_config", fetchFilter());
         if (d == null) e.centeredText(this.font, Component.literal("Lade..."), this.width / 2, this.height / 2, 0xFFAAAAAA);
         else if (!getBool(d, "available", false)) e.centeredText(this.font, Component.literal(getStr(d, "error", "Nicht verf\u00fcgbar")), this.width / 2, this.height / 2, 0xFFFF5555);
+        else if (tab == TAB_GAMERULES || tab == TAB_EFFECTS) {
+            e.centeredText(this.font, Component.literal((currentPage() + 1) + "/" + currentTotalPages()),
+                    this.width / 2, this.height - 28 + 6, 0xFFAAAAAA);
+        }
     }
 
     private static JsonArray arr(JsonObject o, String k) { return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray(); }
