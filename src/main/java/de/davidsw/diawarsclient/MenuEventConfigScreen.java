@@ -254,13 +254,53 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         this.addRenderableWidget(next);
     }
 
+    /**
+     * Direct mode choice instead of a rotating button: a 2-row grid of the
+     * four game modes, the current one shown selected (disabled, "• ").
+     */
+    private int addGamemodePicker(JsonObject d, int x, int cy, int w, int top, int bottom, String currentMode) {
+        List<String> modes = new ArrayList<>();
+        JsonArray arr = arr(d, "gameModes");
+        for (JsonElement el : arr) {
+            if (el.isJsonPrimitive()) modes.add(el.getAsString());
+        }
+        if (modes.isEmpty()) modes.addAll(List.of("SURVIVAL", "CREATIVE", "ADVENTURE", "SPECTATOR"));
+        int[] fit = UiFit.fit(new int[]{w / 2, w / 2}, 4, w, 60, 4);
+        int gap = fit[fit.length - 1];
+        for (int i = 0; i < modes.size(); i += 2) {
+            int drawY = top + cy - scrollOffset;
+            if (drawY >= top && drawY + 20 <= bottom) {
+                for (int col = 0; col < 2 && i + col < modes.size(); col++) {
+                    String mode = modes.get(i + col);
+                    boolean active = mode.equals(currentMode);
+                    String label = (active ? "\u2022 " : "") + gameModeName(mode);
+                    Button b = Button.builder(Component.literal(cut(label, Math.max(0, fit[col] - 8))),
+                            p -> sendGamemodeSet(mode))
+                            .bounds(x + col * (fit[0] + gap), drawY, fit[col], 20).build();
+                    b.active = !active;
+                    b.setTooltip(Tooltip.create(Component.literal(active
+                            ? "Aktueller Spielmodus f\u00fcr Beitretende"
+                            : "Spielmodus f\u00fcr Beitretende auf " + gameModeName(mode) + " setzen")));
+                    this.addRenderableWidget(b);
+                }
+            }
+            cy += 24;
+        }
+        return cy;
+    }
+
+    private void sendGamemodeSet(String mode) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "gamemode_set");
+        o.addProperty("mode", mode);
+        MenuCache.action(o);
+    }
+
     private int renderGeneral(JsonObject d, int x, int cy, int w, int top, int bottom) {
-        String modeLabel = getStr(d, "gameModeLabel", "");
-        if (modeLabel.isEmpty()) modeLabel = gameModeName(getStr(d, "gameMode", "?"));
-        cy = addHeader(x, cy, w, top, bottom, "Spielmodus");
-        cy = addFullButton(x, cy, w, top, bottom, "Spielmodus: " + modeLabel, "iron_sword",
-                "Gilt f\u00fcr Beitretende \u2013 klicken zum Wechseln", true,
-                () -> sendAction("gamemode"));
+        String currentMode = getStr(d, "gameMode", "");
+        cy = addHeader(x, cy, w, top, bottom, "Spielmodus (f\u00fcr Beitretende)");
+        cy = addGamemodePicker(d, x, cy, w, top, bottom, currentMode);
 
         boolean adv = getBool(d, "advanceTime", true);
         int fixedTime = getInt(d, "fixedTime", 0);
