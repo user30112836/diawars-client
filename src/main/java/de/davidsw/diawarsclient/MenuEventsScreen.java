@@ -149,6 +149,11 @@ public class MenuEventsScreen extends MenuBaseScreen {
         JsonArray active = arr(d, "active");
         JsonArray upcoming = arr(d, "upcoming");
         resolveSelection(d);
+        boolean countdownBlocked = getBool(d, "countdownBlocked", false);
+        String countdownRemaining = getStr(d, "countdownRemaining", "");
+        String countdownTip = "W\u00e4hrend des Serverstart-Countdowns (noch "
+                + (countdownRemaining.isEmpty() ? "\u2026" : countdownRemaining)
+                + ") kannst du keine Event-Welt betreten oder erstellen";
 
         // ---- Tabs (only element at the top when not in a session) ----
         JsonObject counts = d.has("counts") && d.get("counts").isJsonObject() ? d.getAsJsonObject("counts") : null;
@@ -232,6 +237,12 @@ public class MenuEventsScreen extends MenuBaseScreen {
                 if (row.buttonTooltip() != null && !row.buttonTooltip().isBlank()) {
                     b.setTooltip(Tooltip.create(Component.literal(row.buttonTooltip())));
                 }
+                // Entering an existing world (join/resume) is countdown-blocked like
+                // creating a new one; Details (pure info) stays available.
+                if (countdownBlocked && ("active".equals(row.kind()) || "building".equals(row.kind()))) {
+                    b.active = false;
+                    b.setTooltip(Tooltip.create(Component.literal(countdownTip)));
+                }
                 this.addRenderableWidget(b);
             }
             cy += PlayerRows.STRIDE;
@@ -242,9 +253,15 @@ public class MenuEventsScreen extends MenuBaseScreen {
         if (hasSelection) renderDetail(x, w, bottomLimit, d);
 
         // Create button: + icon anchored bottom-right, like the vault screens' icon row.
+        // Disabled (with reason) while a server-start countdown runs for this player.
         int icon = CloseButton.SIZE;
-        this.addRenderableWidget(VaultIcons.create(this.width - margin - icon, this.height - icon - margin,
-                VaultIcons.ADD, "Neues Event erstellen", p -> sendAction("create", null)));
+        IconButton createButton = VaultIcons.create(this.width - margin - icon, this.height - icon - margin,
+                VaultIcons.ADD, "Neues Event erstellen", p -> sendAction("create", null));
+        if (countdownBlocked) {
+            createButton.active = false;
+            createButton.setTooltip(Tooltip.create(Component.literal(countdownTip)));
+        }
+        this.addRenderableWidget(createButton);
     }
 
     /** Label like the vault selection: own events plain, foreign ones with "(von Ersteller)". */
