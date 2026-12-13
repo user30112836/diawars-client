@@ -414,7 +414,10 @@ public class PlaytimeScreen extends Screen {
             String name = trimToWidth(row.world() + " (" + categoryLabel(row.category()) + ")", 160);
             extractor.text(this.font, Component.literal(name), left, y, 0xFFFFFFFF);
             extractor.text(this.font, Component.literal(formatDuration(row.playingMs())), left + 170, y, 0xFFDDDDDD);
-            extractor.text(this.font, Component.literal(formatDuration(row.buildingMs())), left + 250, y, 0xFFDDDDDD);
+            // Building only happens in event worlds; main/lobby worlds have no Bauen time.
+            String building = "MAIN".equals(row.category()) || "LOBBY".equals(row.category())
+                    ? "-" : formatDuration(row.buildingMs());
+            extractor.text(this.font, Component.literal(building), left + 250, y, 0xFFDDDDDD);
             y += 12;
         }
     }
