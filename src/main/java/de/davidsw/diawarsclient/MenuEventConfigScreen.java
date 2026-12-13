@@ -274,7 +274,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             boolean en = getBool(r, "enabled", true);
             String icon = GAMERULE_ICONS.getOrDefault(key, "paper");
             cy = addCheckboxRow(cx, cy, controlW, top, bottom, label, icon,
-                    description.isBlank() ? "Klicken zum Umschalten" : description,
+                    description.isBlank() ? key : key + "\n" + description,
                     en, (box, selected) -> sendGamerule(key, selected));
         }
         cy = addYellowNote(cx, cy, controlW, top, bottom,
