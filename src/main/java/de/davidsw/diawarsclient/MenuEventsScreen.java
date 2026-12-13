@@ -8,7 +8,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
@@ -20,9 +19,11 @@ import java.util.List;
  *
  * <ul>
  *   <li>Not in an event world: just the tabs (Aktiv | Bevorstehend | Meine,
- *       with counts) and a vault-list style table (gold header, aligned
- *       columns, compact 12px rows; see MenuVaultListScreen). Clicking a row
- *       selects it and shows the detail block with Beitreten/Weiterbauen.
+ *       with counts) and the list of events in the same layout as the vault
+ *       selection list ({@link MenuVaultSelectScreen}: {@link PlayerRows}
+ *       rows — creator head | name | action button). The row button joins /
+ *       resumes directly; upcoming and submitted rows have a Details button
+ *       that selects the row and shows its info in the detail block below.
  *       A {@code +} icon button anchored bottom-right creates a new event.</li>
  *   <li>Inside an event world: no tabs/list, only the four session buttons
  *       Einreichen / L\u00f6schen / Konfigurieren / Verlassen (the first three
@@ -34,14 +35,9 @@ public class MenuEventsScreen extends MenuBaseScreen {
     private static final int TAB_UPCOMING = 1;
     private static final int TAB_MINE = 2;
 
-    private static final int HEADER_COLOR = 0xFFFFAA00;
-    private static final int ROW_COLOR = 0xFFDDDDDD;
-    private static final int TEXT_COLOR = 0xFFFFFFFF;
-    private static final int ROW_H = 12;
-
     private record DetailLine(String text, int y, int color) {}
-    private record Row(String id, String kind, String c1, String c2, String c3) {}
-    private record Cell(int x1, int y1, int x2, int y2, String id, String kind) {}
+    private record RowData(String id, String kind, String label, String creator, String creatorUuid,
+                           String buttonLabel, String buttonTooltip) {}
 
     private JsonObject lastData;
     private int refetchIn = 40;
@@ -51,12 +47,11 @@ public class MenuEventsScreen extends MenuBaseScreen {
     private String selectedId = "";
     private String selectedKind = "";
     private final List<DetailLine> detailLines = new ArrayList<>();
-    private final List<Row> tableRows = new ArrayList<>();
-    private final List<Cell> rowCells = new ArrayList<>();
+    private final List<PlayerRows.Row> visibleRows = new ArrayList<>();
+    private String selectedRowKind = "";
+    private int selectedRowY = -1;
+    private String emptyText = "";
 
-    // Table layout remembered for extractRenderState (like MenuVaultListScreen).
-    private int tableX, tableW, col2X, col3X, tableRight, tableY;
-    private String header1 = "", header2 = "", header3 = "", emptyText = "";
     private int listTop = 0;
     private int listBottom = 0;
     private int detailX = 0;
@@ -95,31 +90,11 @@ public class MenuEventsScreen extends MenuBaseScreen {
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
-    /** Vault-list style row click: selects the row (detail block below the list). */
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 0) {
-            double mx = event.x(), my = event.y();
-            for (Cell c : this.rowCells) {
-                if (mx >= c.x1() && mx < c.x2() && my >= c.y1() && my < c.y2()) {
-                    this.selectedId = c.id();
-                    this.selectedKind = c.kind();
-                    JsonObject data = MenuCache.get("events", "");
-                    if (data != null) {
-                        this.clearWidgets(); this.clearIcons(); this.detailLines.clear();
-                        render(data);
-                    }
-                    return true;
-                }
-            }
-        }
-        return super.mouseClicked(event, doubleClick);
-    }
-
     private void render(JsonObject d) {
-        this.tableRows.clear();
-        this.rowCells.clear();
+        this.visibleRows.clear();
         this.detailLines.clear();
+        this.selectedRowY = -1;
+        this.selectedRowKind = "";
         if (d == null) { addBackButton(this.height - 34); return; }
 
         String sessionMode = getStr(d, "sessionMode", "");
@@ -165,9 +140,9 @@ public class MenuEventsScreen extends MenuBaseScreen {
                         () -> sendAction("leave", null), false));
     }
 
-    /** Outside an event world: tabs + vault-list style table + create (+) button. */
+    /** Outside an event world: tabs + vault-selection style rows + create (+) button. */
     private void renderOutside(JsonObject d) {
-        int w = Math.min(380, this.width - margin * 2);
+        int w = Math.min(360, this.width - margin * 2);
         int x = (this.width - w) / 2;
         JsonArray building = arr(d, "building");
         JsonArray submitted = arr(d, "submitted");
@@ -201,74 +176,65 @@ public class MenuEventsScreen extends MenuBaseScreen {
             this.addRenderableWidget(tabButton);
             tx += fit[i] + gap;
         }
-        y += 26;
 
-        // ---- Vault-list style table (gold header drawn in extractRenderState) ----
-        this.tableX = x;
-        this.tableW = w;
-        this.tableRight = x + w;
-        this.tableY = y;
-        this.listTop = y + 14;
+        // ---- Rows in the vault-selection layout: creator head | name | button ----
+        this.listTop = y + 32;
         int bottomLimit = this.height - 48; // keep clear of the bottom-right + button
         boolean hasSelection = findSelected(d) != null;
-        int detailReserve = hasSelection ? 68 : 0;
+        int detailReserve = hasSelection ? 56 : 0;
         this.listBottom = bottomLimit - detailReserve;
-        int viewportH = Math.max(20, this.listBottom - this.listTop);
+        int viewportH = Math.max(PlayerRows.HEIGHT, this.listBottom - this.listTop);
 
+        List<RowData> rows = new ArrayList<>();
         if (tab == TAB_ACTIVE) {
-            this.header1 = "Name";
-            this.header2 = "Ersteller";
-            this.header3 = "Ende";
-            this.emptyText = "Keine aktiven Events.";
-            this.col2X = x + (int) (w * 0.36);
-            this.col3X = x + (int) (w * 0.60);
+            this.emptyText = "Keine aktiven Events verf\u00fcgbar";
             for (JsonElement el : active) {
                 if (!el.isJsonObject()) continue;
-                JsonObject ev = el.getAsJsonObject();
-                this.tableRows.add(new Row(getStr(ev, "id", ""), "active",
-                        getStr(ev, "name", "?"), getStr(ev, "creator", "?"), orDash(getStr(ev, "end", ""))));
+                rows.add(rowData(el.getAsJsonObject(), "active", "Beitreten", "Tritt dem Event bei"));
             }
         } else if (tab == TAB_UPCOMING) {
-            this.header1 = "Name";
-            this.header2 = "Ersteller";
-            this.header3 = "Start";
-            this.emptyText = "Keine bevorstehenden Events.";
-            this.col2X = x + (int) (w * 0.36);
-            this.col3X = x + (int) (w * 0.60);
+            this.emptyText = "Keine bevorstehenden Events verf\u00fcgbar";
             for (JsonElement el : upcoming) {
                 if (!el.isJsonObject()) continue;
-                JsonObject ev = el.getAsJsonObject();
-                this.tableRows.add(new Row(getStr(ev, "id", ""), "upcoming",
-                        getStr(ev, "name", "?"), getStr(ev, "creator", "?"), orDash(getStr(ev, "start", ""))));
+                rows.add(rowData(el.getAsJsonObject(), "upcoming", "Details", "Zeigt Start, Ende und Ersteller"));
             }
         } else {
-            this.header1 = "Name";
-            this.header2 = "Status";
-            this.header3 = "ID";
-            this.emptyText = "Keine eigenen Events in Bearbeitung oder eingereicht.";
-            this.col2X = x + (int) (w * 0.44);
-            this.col3X = x + (int) (w * 0.78);
+            this.emptyText = "Keine eigenen Events in Bearbeitung oder eingereicht";
             for (JsonElement el : building) {
                 if (!el.isJsonObject()) continue;
                 JsonObject ev = el.getAsJsonObject();
-                this.tableRows.add(new Row(getStr(ev, "id", ""), "building",
-                        getStr(ev, "name", "?"), "In Bearbeitung", getStr(ev, "id", "")));
+                rows.add(rowData(ev, "building", "Bauen", "Weiterbauen: " + getStr(ev, "name", "?")));
             }
             for (JsonElement el : submitted) {
                 if (!el.isJsonObject()) continue;
                 JsonObject ev = el.getAsJsonObject();
-                this.tableRows.add(new Row(getStr(ev, "id", ""), "submitted",
-                        getStr(ev, "name", "?"), "Eingereicht", getStr(ev, "id", "")));
+                RowData base = rowData(ev, "submitted", "Details", "Zeigt den Einreich-Status");
+                rows.add(new RowData(base.id(), base.kind(), base.label() + " (eingereicht)",
+                        base.creator(), base.creatorUuid(), base.buttonLabel(), base.buttonTooltip()));
             }
         }
 
+        int btnW = PlayerRows.buttonWidth(w);
+        int buttonX = x + w - btnW - 4;
         int cy = 0;
-        for (Row row : this.tableRows) {
+        for (RowData row : rows) {
             int drawY = this.listTop + cy - scrollOffset;
-            if (drawY >= this.listTop && drawY + ROW_H <= this.listBottom) {
-                this.rowCells.add(new Cell(x, drawY - 1, x + w, drawY - 1 + ROW_H, row.id(), row.kind()));
+            // Only fully visible rows: PlayerRows has no partial-row clipping.
+            if (drawY >= this.listTop && drawY + PlayerRows.HEIGHT <= this.listBottom) {
+                this.visibleRows.add(PlayerRows.create(row.label(),
+                        PlayerHeadCache.lookup(row.creatorUuid(), row.creator()), x, drawY, w, buttonX));
+                if (row.id().equals(this.selectedId) && row.kind().equals(this.selectedKind)) {
+                    this.selectedRowKind = row.kind();
+                    this.selectedRowY = drawY;
+                }
+                Button b = Button.builder(Component.literal(cut(row.buttonLabel(), Math.max(10, btnW - 8))),
+                        p -> pressRow(row)).bounds(buttonX, PlayerRows.buttonY(drawY), btnW, 20).build();
+                if (row.buttonTooltip() != null && !row.buttonTooltip().isBlank()) {
+                    b.setTooltip(Tooltip.create(Component.literal(row.buttonTooltip())));
+                }
+                this.addRenderableWidget(b);
             }
-            cy += ROW_H;
+            cy += PlayerRows.STRIDE;
         }
         maxScroll = Math.max(0, cy - viewportH);
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
@@ -281,27 +247,30 @@ public class MenuEventsScreen extends MenuBaseScreen {
                 VaultIcons.ADD, "Neues Event erstellen", p -> sendAction("create", null)));
     }
 
-    private record ActionSpec(String label, String icon, boolean enabled, String tooltip, Runnable press, boolean danger) {}
-
-    private void addActionPair(int x, int y, int w, ActionSpec left, ActionSpec right) {
-        int[] fit = UiFit.fit(new int[]{w / 2, w / 2}, 4, w, 60, 4);
-        int gap = fit[fit.length - 1];
-        addActionButton(x, y, fit[0], left);
-        addActionButton(x + fit[0] + gap, y, fit[1], right);
+    /** Label like the vault selection: own events plain, foreign ones with "(von Ersteller)". */
+    private RowData rowData(JsonObject ev, String kind, String buttonLabel, String buttonTooltip) {
+        String name = getStr(ev, "name", "?");
+        String creator = getStr(ev, "creator", "?");
+        boolean own = getBool(ev, "own", false);
+        String label = own || creator.isEmpty() ? name : name + " (von " + creator + ")";
+        return new RowData(getStr(ev, "id", ""), kind, label, creator, getStr(ev, "creatorUuid", ""),
+                buttonLabel, buttonTooltip);
     }
 
-    private void addActionButton(int x, int y, int w, ActionSpec spec) {
-        MutableComponent label = Component.literal(cut(spec.label(), Math.max(0, w - 26)));
-        if (spec.danger()) label.withStyle(ChatFormatting.RED);
-        Button b = Button.builder(label, p -> spec.press().run()).bounds(x, y, w, 20).build();
-        b.active = spec.enabled();
-        if (spec.tooltip() != null && !spec.tooltip().isBlank()) {
-            b.setTooltip(Tooltip.create(Component.literal(spec.tooltip())));
-        }
-        if (spec.icon() != null && !spec.icon().isEmpty()) {
-            this.addIconButton(b, spec.icon());
-        } else {
-            this.addRenderableWidget(b);
+    private void pressRow(RowData row) {
+        switch (row.kind()) {
+            case "active" -> sendAction("join", row.id());
+            case "building" -> sendAction("resume", row.id());
+            default -> {
+                // Upcoming/submitted: select the row and show its info below the list.
+                this.selectedId = row.id();
+                this.selectedKind = row.kind();
+                JsonObject data = MenuCache.get("events", "");
+                if (data != null) {
+                    this.clearWidgets(); this.clearIcons(); this.detailLines.clear();
+                    render(data);
+                }
+            }
         }
     }
 
@@ -309,18 +278,17 @@ public class MenuEventsScreen extends MenuBaseScreen {
         JsonObject ev = findSelected(d);
         if (ev == null) return;
         this.detailX = x;
-        int detailTop = bottomLimit - 64;
+        int detailTop = bottomLimit - 48;
         String name = getStr(ev, "name", "?");
         String creator = getStr(ev, "creator", "");
         List<String> lines = new ArrayList<>();
         lines.add(name);
         switch (this.selectedKind) {
-            case "active" -> lines.add("Aktiv" + (creator.isEmpty() ? "" : " \u00b7 von " + creator));
-            case "building" -> lines.add("In Bearbeitung");
             case "submitted" -> lines.add("Zur Pr\u00fcfung eingereicht");
             case "upcoming" -> {
                 lines.add("Bevorstehend" + (creator.isEmpty() ? "" : " \u00b7 von " + creator));
                 lines.add(orUnknown(getStr(ev, "start", "")) + " \u2013 " + orUnknown(getStr(ev, "end", "")));
+                lines.add("Noch nicht beitretbar");
             }
             default -> {}
         }
@@ -329,26 +297,12 @@ public class MenuEventsScreen extends MenuBaseScreen {
             this.detailLines.add(new DetailLine(cut(line, w), ly, 0xFFFFFFFF));
             ly += 12;
         }
-        String id = getStr(ev, "id", "");
-        if ("active".equals(this.selectedKind)) {
-            Button join = Button.builder(Component.literal(cut("Beitreten: " + name, w - 12)),
-                    p -> sendAction("join", id)).bounds(x, detailTop + 38, w, 20).build();
-            join.setTooltip(Tooltip.create(Component.literal("Tritt dem Event bei")));
-            this.addRenderableWidget(join);
-        } else if ("building".equals(this.selectedKind)) {
-            Button resume = Button.builder(Component.literal(cut("Weiterbauen: " + name, w - 12)),
-                    p -> sendAction("resume", id)).bounds(x, detailTop + 38, w, 20).build();
-            resume.setTooltip(Tooltip.create(Component.literal("Baut an diesem Event weiter")));
-            this.addRenderableWidget(resume);
-        }
     }
 
     private JsonObject findSelected(JsonObject d) {
         JsonArray arr = switch (this.selectedKind) {
-            case "building" -> arr(d, "building");
             case "submitted" -> arr(d, "submitted");
             case "upcoming" -> arr(d, "upcoming");
-            case "active" -> arr(d, "active");
             default -> null;
         };
         if (arr == null) return null;
@@ -388,13 +342,35 @@ public class MenuEventsScreen extends MenuBaseScreen {
         MenuCache.action(o);
     }
 
+    private record ActionSpec(String label, String icon, boolean enabled, String tooltip, Runnable press, boolean danger) {}
+
+    private void addActionPair(int x, int y, int w, ActionSpec left, ActionSpec right) {
+        int[] fit = UiFit.fit(new int[]{w / 2, w / 2}, 4, w, 60, 4);
+        int gap = fit[fit.length - 1];
+        addActionButton(x, y, fit[0], left);
+        addActionButton(x + fit[0] + gap, y, fit[1], right);
+    }
+
+    private void addActionButton(int x, int y, int w, ActionSpec spec) {
+        MutableComponent label = Component.literal(cut(spec.label(), Math.max(0, w - 26)));
+        if (spec.danger()) label.withStyle(ChatFormatting.RED);
+        Button b = Button.builder(label, p -> spec.press().run()).bounds(x, y, w, 20).build();
+        b.active = spec.enabled();
+        if (spec.tooltip() != null && !spec.tooltip().isBlank()) {
+            b.setTooltip(Tooltip.create(Component.literal(spec.tooltip())));
+        }
+        if (spec.icon() != null && !spec.icon().isEmpty()) {
+            this.addIconButton(b, spec.icon());
+        } else {
+            this.addRenderableWidget(b);
+        }
+    }
+
     @Override public void extractRenderState(GuiGraphicsExtractor e, int mx, int my, float pt) {
-        super.extractRenderState(e, mx, my, pt);
         JsonObject d = MenuCache.get("events", "");
-        if (d == null) { e.centeredText(this.font, Component.literal("Lade..."), this.width / 2, this.height / 2, 0xFFAAAAAA); return; }
-        String mode = getStr(d, "sessionMode", "");
+        String mode = d == null ? "" : getStr(d, "sessionMode", "");
         if (!mode.isEmpty()) {
-            // Inside a session the status line names the event; outside there is none.
+            super.extractRenderState(e, mx, my, pt);
             String label = getStr(d, "sessionLabel", "");
             String name = getStr(d, "sessionEventName", "");
             String text = !name.isEmpty() ? label + ": " + name : label;
@@ -406,51 +382,44 @@ public class MenuEventsScreen extends MenuBaseScreen {
             e.centeredText(this.font, Component.literal(cut(text, this.width - 40)), this.width / 2, 26, color);
             return;
         }
-        renderTable(e);
+        // Vault-selection draw order: row backgrounds behind the widgets, heads/names on top.
+        PlayerRows.drawBackgrounds(e, this.visibleRows, this.listTop, this.listBottom);
+        if (this.selectedRowY >= 0) {
+            int rowW = Math.min(360, this.width - margin * 2);
+            int rowX = (this.width - rowW) / 2;
+            e.fill(rowX, this.selectedRowY, rowX + rowW, this.selectedRowY + PlayerRows.HEIGHT, 0x33FFFFFF);
+        }
+        super.extractRenderState(e, mx, my, pt);
+        PlayerRows.drawContents(e, this.font, this.visibleRows, this.listTop, this.listBottom);
+        if (d == null) { e.centeredText(this.font, Component.literal("Lade..."), this.width / 2, this.height / 2, 0xFFAAAAAA); return; }
+        if (this.visibleRows.isEmpty() && maxScroll == 0 && this.emptyText != null && !this.emptyText.isEmpty()) {
+            // Only when the current tab really has no rows (a scrolled-away page also has none visible).
+            JsonArray current = switch (tab) {
+                case TAB_UPCOMING -> arr(d, "upcoming");
+                case TAB_MINE -> null;
+                default -> arr(d, "active");
+            };
+            boolean tabEmpty = tab == TAB_MINE
+                    ? arr(d, "building").isEmpty() && arr(d, "submitted").isEmpty()
+                    : current != null && current.isEmpty();
+            if (tabEmpty) {
+                e.centeredText(this.font, Component.literal(cut(this.emptyText, this.width - 40)),
+                        this.width / 2, this.listTop + 8, 0xFF888888);
+            }
+        }
         for (DetailLine line : this.detailLines) {
             e.text(this.font, Component.literal(line.text()), this.detailX, line.y(), line.color());
         }
         if (maxScroll > 0) {
-            int viewportH = Math.max(20, this.listBottom - this.listTop);
-            int trackX = this.tableX + this.tableW + 3;
+            int viewportH = Math.max(PlayerRows.HEIGHT, this.listBottom - this.listTop);
+            int trackX = (this.width - Math.min(360, this.width - margin * 2)) / 2 + Math.min(360, this.width - margin * 2) + 3;
             int thumbH = Math.max(12, viewportH * viewportH / Math.max(1, viewportH + maxScroll));
-            int thumbY = this.listTop + (maxScroll == 0 ? 0 : scrollOffset * (viewportH - thumbH) / maxScroll);
+            int thumbY = this.listTop + scrollOffset * (viewportH - thumbH) / Math.max(1, maxScroll);
             e.fill(trackX, this.listTop, trackX + 3, this.listBottom, 0x66000000);
             e.fill(trackX, thumbY, trackX + 3, Math.min(this.listBottom, thumbY + thumbH), 0xFFAAAAAA);
         }
     }
 
-    /** Vault-list style table: gold header, aligned columns, compact rows. */
-    private void renderTable(GuiGraphicsExtractor extractor) {
-        int col1W = this.col2X - this.tableX - 4;
-        int col2W = this.col3X - this.col2X - 4;
-        int col3W = this.tableRight - this.col3X;
-
-        extractor.text(this.font, Component.literal(cut(this.header1, col1W)), this.tableX, this.tableY, HEADER_COLOR);
-        extractor.text(this.font, Component.literal(cut(this.header2, col2W)), this.col2X, this.tableY, HEADER_COLOR);
-        extractor.text(this.font, Component.literal(cut(this.header3, col3W)), this.col3X, this.tableY, HEADER_COLOR);
-
-        int y = this.tableY + 14;
-        if (this.tableRows.isEmpty()) {
-            extractor.text(this.font, Component.literal(cut(this.emptyText, this.tableW)), this.tableX, y, ROW_COLOR);
-            return;
-        }
-        int cy = 0;
-        for (Row row : this.tableRows) {
-            int drawY = y + cy - scrollOffset;
-            if (drawY >= this.listTop && drawY + ROW_H <= this.listBottom) {
-                if (row.id().equals(this.selectedId) && row.kind().equals(this.selectedKind)) {
-                    extractor.fill(this.tableX, drawY - 1, this.tableRight, drawY + ROW_H - 1, 0x33FFFFFF);
-                }
-                extractor.text(this.font, Component.literal(cut(row.c1(), col1W)), this.tableX, drawY, TEXT_COLOR);
-                extractor.text(this.font, Component.literal(cut(row.c2(), col2W)), this.col2X, drawY, ROW_COLOR);
-                extractor.text(this.font, Component.literal(cut(row.c3(), col3W)), this.col3X, drawY, ROW_COLOR);
-            }
-            cy += ROW_H;
-        }
-    }
-
-    private static String orDash(String s) { return s == null || s.isBlank() ? "-" : s; }
     private static String orUnknown(String s) { return s == null || s.isBlank() ? "Unbekannt" : s; }
     private static JsonArray arr(JsonObject o, String k) { return o.has(k) && o.get(k).isJsonArray() ? o.getAsJsonArray(k) : new JsonArray(); }
     private static String getStr(JsonObject o, String k, String dflt) { return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString() : dflt; }
