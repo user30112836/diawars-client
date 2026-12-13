@@ -27,7 +27,7 @@ import java.util.Map;
  * always laid out and clipped by the viewport, so nothing is unreachable on
  * short screens. Labels come from the server ({@code label} fields, gameMode
  * label); the Spielregeln tab follows the border/sidebar settings (280px
- * column, checkbox rows with icons/tooltips, Alle an/aus, guarded reset);
+ * column, checkbox rows with icons/tooltips, guarded reset);
  * effects have explicit -/+ steppers (the server also understands
  * right-click decrease, see handleEventConfigAction). Clearing the starting
  * inventory asks for confirmation (MenuVaultConfirmScreen pattern).
@@ -61,8 +61,8 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             Map.entry("lava-source-conversion", "lava_bucket"),
             Map.entry("water-source-conversion", "water_bucket"));
     private static final int RESET_ARM_TICKS = 100;
-    // Footer space below the paginated rows: gamerules note+bulk+reset, effects reset.
-    private static final int FOOTER_RULES_H = 74;
+    // Footer space below the paginated rows: just the guarded reset on both tabs.
+    private static final int FOOTER_RULES_H = 30;
     private static final int FOOTER_EFFECTS_H = 30;
 
     private record IconRow(ItemStack icon, int x, int y) {}
@@ -101,7 +101,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
     /** Rows fitting this GUI height, reported to the server (gallery-style handshake, capped like theirs). */
     private int fitRows() {
-        int rowsTop = 62 + 16 + (tab == TAB_EFFECTS ? 16 : 0);
+        int rowsTop = 62 + 16;
         return Math.min(12, Math.max(1, (rowsBottom() - rowsTop + 4) / 24));
     }
 
@@ -310,8 +310,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     /**
      * Spielregeln like the border/sidebar settings: 280px control column,
      * aqua section header with the enabled count, checkbox rows (icon +
-     * label + descriptive tooltip), a yellow note, the Alle an/aus bulk
-     * pair and a guarded two-click reset.
+     * label + descriptive tooltip) and a guarded two-click reset.
      */
     private int renderGamerules(JsonObject d, int x, int cy, int w, int top, int bottom) {
         int controlW = Math.min(280, w);
@@ -358,28 +357,6 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     description.isBlank() ? key : key + "\n" + description,
                     en, (box, selected) -> sendGamerule(key, selected));
         }
-        cy = addYellowNote(cx, cy, controlW, top, footerBottom,
-                "Hinweis: Spielregeln wirken f\u00fcr die ganze Event-Welt.");
-
-        // Bulk toggles.
-        cy += 4;
-        int bulkGap = 4;
-        int bulkW = Math.max(20, (controlW - bulkGap) / 2);
-        int bulkY = top + cy - scrollOffset;
-        if (bulkY >= top && bulkY + 20 <= footerBottom) {
-            Button allOn = Button.builder(Component.literal(cut("Alle an", bulkW - 10)),
-                    b -> sendGamerulesSetAll(true)).bounds(cx, bulkY, bulkW, 20).build();
-            allOn.active = enabledTotal < totalRules;
-            allOn.setTooltip(Tooltip.create(Component.literal("Alle Spielregeln einschalten")));
-            this.addRenderableWidget(allOn);
-            Button allOff = Button.builder(Component.literal(cut("Alle aus", bulkW - 10)),
-                    b -> sendGamerulesSetAll(false)).bounds(cx + bulkW + bulkGap, bulkY, bulkW, 20).build();
-            allOff.active = enabledTotal > 0;
-            allOff.setTooltip(Tooltip.create(Component.literal("Alle Spielregeln ausschalten")));
-            this.addRenderableWidget(allOff);
-        }
-        cy += 24;
-
         // Guarded reset (two-click arm like border/sidebar).
         cy += 6;
         int resetY = top + cy - scrollOffset;
@@ -430,28 +407,11 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         return cy + 24;
     }
 
-    private int addYellowNote(int x, int cy, int w, int top, int bottom, String text) {
-        int drawY = top + cy - scrollOffset;
-        if (drawY >= top && drawY + 12 <= bottom) {
-            this.addRenderableWidget(new StringWidget(x, drawY, w, 10,
-                    Component.literal(cut(text, w)).withStyle(ChatFormatting.YELLOW), this.font));
-        }
-        return cy + 16;
-    }
-
     private void sendGamerule(String key, boolean enabled) {
         JsonObject o = new JsonObject();
         o.addProperty("menu", "event_config");
         o.addProperty("action", "gamerule");
         o.addProperty("key", key);
-        o.addProperty("enabled", enabled);
-        MenuCache.action(o);
-    }
-
-    private void sendGamerulesSetAll(boolean enabled) {
-        JsonObject o = new JsonObject();
-        o.addProperty("menu", "event_config");
-        o.addProperty("action", "gamerules_set_all");
         o.addProperty("enabled", enabled);
         MenuCache.action(o);
     }
@@ -479,7 +439,6 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         int totalEffects = getInt(d, "total", effects.size());
         int activeTotal = d.has("enabledCount") ? getInt(d, "enabledCount", pageActiveCount) : pageActiveCount;
         cy = addHeader(x, cy, w, top, bottom, "Effekte (" + activeTotal + "/" + totalEffects + ")");
-        cy = addNote(x, cy, w, top, bottom, "Dauereffekte f\u00fcr Beitretende \u2013 Stufe 0 bis zum Maximum je Effekt (\u2013/+).");
         boolean anyActive = activeTotal > 0;
         for (JsonElement el : effects) {
             if (!el.isJsonObject()) continue;
