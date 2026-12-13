@@ -57,9 +57,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             Map.entry("spawn-phantoms", "phantom_membrane"),
             Map.entry("spawn-wardens", "sculk"),
             Map.entry("raids", "ominous_bottle"),
-            Map.entry("spawner-blocks-work", "spawner"),
-            Map.entry("lava-source-conversion", "lava_bucket"),
-            Map.entry("water-source-conversion", "water_bucket"));
+            Map.entry("spawner-blocks-work", "spawner"));
     private static final int RESET_ARM_TICKS = 100;
     // Footer space below the paginated rows: just the guarded reset on both tabs.
     private static final int FOOTER_RULES_H = 30;
