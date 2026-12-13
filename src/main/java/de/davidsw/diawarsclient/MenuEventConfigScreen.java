@@ -382,16 +382,25 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         MenuCache.action(o);
     }
 
+    private void sendEffectsReset() {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "effects_reset");
+        MenuCache.action(o);
+    }
+
     private int renderEffects(JsonObject d, int x, int cy, int w, int top, int bottom) {
         cy = addHeader(x, cy, w, top, bottom, "Effekte");
         cy = addNote(x, cy, w, top, bottom, "Dauereffekte f\u00fcr Beitretende \u2013 Stufe 0 bis zum Maximum je Effekt (\u2013/+).");
         JsonArray effects = arr(d, "effects");
+        boolean anyActive = false;
         for (JsonElement el : effects) {
             if (!el.isJsonObject()) continue;
             JsonObject ef = el.getAsJsonObject();
             String type = getStr(ef, "type", "");
             String label = getStr(ef, "label", type);
             int level = getInt(ef, "level", 0);
+            if (level > 0) anyActive = true;
             int maxLevel = Math.max(1, getInt(ef, "maxLevel", 5));
             int filled = Math.max(0, Math.min(maxLevel, level));
             String pips = "\u25cf".repeat(filled) + "\u25cb".repeat(maxLevel - filled);
@@ -405,6 +414,31 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. " + maxLevel + ")", level < maxLevel),
                     stepW, midW, icon);
         }
+
+        // Guarded reset like the Spielregeln tab: clears every configured effect.
+        if (!anyActive) resetArmed = false;
+        cy += 6;
+        int resetY = top + cy - scrollOffset;
+        if (resetY >= top && resetY + 20 <= bottom) {
+            String resetText = resetArmed ? "Wirklich zur\u00fccksetzen?" : "Effekte zur\u00fccksetzen";
+            MutableComponent resetLabel = Component.literal(cut(resetText, w - 10));
+            if (resetArmed) resetLabel.withStyle(ChatFormatting.RED);
+            Button reset = Button.builder(resetLabel, b -> {
+                if (!resetArmed) {
+                    resetArmed = true;
+                    resetArmTicks = RESET_ARM_TICKS;
+                    render(d);
+                } else {
+                    resetArmed = false;
+                    sendEffectsReset();
+                    render(d);
+                }
+            }).bounds(x, resetY, w, 20).build();
+            reset.active = resetArmed || anyActive;
+            reset.setTooltip(Tooltip.create(Component.literal("Entfernt alle konfigurierten Effekte")));
+            this.addRenderableWidget(reset);
+        }
+        cy += 24;
         return cy;
     }
 
