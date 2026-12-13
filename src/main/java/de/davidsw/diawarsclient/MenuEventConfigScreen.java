@@ -6,11 +6,16 @@ import com.google.gson.JsonObject;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,7 +23,9 @@ import java.util.Map;
  * like the tabbed vault screen. Only the tab content scrolls; every row is
  * always laid out and clipped by the viewport, so nothing is unreachable on
  * short screens. Labels come from the server ({@code label} fields, gameMode
- * label); effects have explicit -/+ steppers (the server also understands
+ * label); the Spielregeln tab follows the border/sidebar settings (280px
+ * column, checkbox rows with icons/tooltips, Alle an/aus, guarded reset);
+ * effects have explicit -/+ steppers (the server also understands
  * right-click decrease, see handleEventConfigAction). Clearing the starting
  * inventory asks for confirmation (MenuVaultConfirmScreen pattern).
  */
@@ -42,11 +49,18 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             "STRENGTH", "blaze_powder",
             "SATURATION", "cooked_beef");
 
+    private static final int RESET_ARM_TICKS = 100;
+
+    private record IconRow(ItemStack icon, int x, int y) {}
+
     private JsonObject lastData;
     private int refetchIn = 40;
     private int tab = TAB_GENERAL;
     private int scrollOffset = 0;
     private int maxScroll = 0;
+    private boolean resetArmed = false;
+    private int resetArmTicks = 0;
+    private final List<IconRow> iconRows = new ArrayList<>();
 
     public MenuEventConfigScreen(Screen parent) { super("Event-Konfiguration", parent); }
 
@@ -61,6 +75,11 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
     @Override public void tick() {
         if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("event_config", ""); }
+        if (resetArmed && --resetArmTicks <= 0) {
+            resetArmed = false;
+            JsonObject cur = MenuCache.get("event_config", "");
+            if (cur != null) render(cur);
+        }
         JsonObject d = MenuCache.get("event_config", "");
         if (d == null || (lastData != null && d.toString().equals(lastData.toString()))) return;
         lastData = d;
@@ -94,6 +113,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     }
 
     private void render(JsonObject d) {
+        this.iconRows.clear();
         if (d == null) { addBackButton(this.height - 34); return; }
         if (!getBool(d, "available", false)) { addBackButton(this.height - 34); return; }
         int w = Math.min(360, this.width - margin * 2);
@@ -183,31 +203,157 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         return cy;
     }
 
+    /**
+     * Spielregeln like the border/sidebar settings: 280px control column,
+     * aqua section header with the enabled count, checkbox rows (icon +
+     * label + descriptive tooltip), a yellow note, the Alle an/aus bulk
+     * pair and a guarded two-click reset.
+     */
     private int renderGamerules(JsonObject d, int x, int cy, int w, int top, int bottom) {
-        cy = addHeader(x, cy, w, top, bottom, "Spielregeln");
+        int controlW = Math.min(280, w);
+        int cx = x + (w - controlW) / 2;
         JsonArray rules = arr(d, "gamerules");
         if (rules.isEmpty()) {
-            cy = addNote(x, cy, w, top, bottom, "Keine Spielregeln verf\u00fcgbar.");
+            cy = addHeader(cx, cy, controlW, top, bottom, "Spielregeln");
+            cy = addNote(cx, cy, controlW, top, bottom, "Keine Spielregeln verf\u00fcgbar.");
+            return cy;
         }
+
+        int enabledCount = 0;
+        boolean isDefault = true;
+        for (JsonElement el : rules) {
+            if (!el.isJsonObject()) continue;
+            JsonObject r = el.getAsJsonObject();
+            if (getBool(r, "enabled", true)) enabledCount++;
+            boolean dflt = r.has("default") && r.get("default").isJsonPrimitive()
+                    ? r.get("default").getAsBoolean()
+                    : !"keep-inventory".equals(getStr(r, "key", ""));
+            if (getBool(r, "enabled", true) != dflt) isDefault = false;
+        }
+        if (isDefault) resetArmed = false;
+
+        // Center vertically when everything fits (border/sidebar pattern).
+        int contentH = 16 + rules.size() * 24 + 16 + 4 + 24 + 6 + 24;
+        int viewportH = Math.max(20, bottom - top);
+        if (contentH < viewportH) cy += (viewportH - contentH) / 2;
+
+        cy = addHeader(cx, cy, controlW, top, bottom,
+                "Spielregeln (" + enabledCount + "/" + rules.size() + ")");
         for (JsonElement el : rules) {
             if (!el.isJsonObject()) continue;
             JsonObject r = el.getAsJsonObject();
             String key = getStr(r, "key", "");
             String label = getStr(r, "label", key);
+            String description = getStr(r, "description", "");
             boolean en = getBool(r, "enabled", true);
             String icon = GAMERULE_ICONS.getOrDefault(key, "paper");
-            cy = addFullButton(x, cy, w, top, bottom,
-                    label + ": " + (en ? "An" : "Aus"), icon,
-                    "Klicken zum Umschalten", true,
-                    () -> {
-                        JsonObject o = new JsonObject();
-                        o.addProperty("menu", "event_config");
-                        o.addProperty("action", "gamerule");
-                        o.addProperty("key", key);
-                        MenuCache.action(o);
-                    });
+            cy = addCheckboxRow(cx, cy, controlW, top, bottom, label, icon,
+                    description.isBlank() ? "Klicken zum Umschalten" : description,
+                    en, (box, selected) -> sendGamerule(key, selected));
         }
+        cy = addYellowNote(cx, cy, controlW, top, bottom,
+                "Hinweis: Spielregeln wirken f\u00fcr die ganze Event-Welt.");
+
+        // Bulk toggles.
+        cy += 4;
+        int bulkGap = 4;
+        int bulkW = Math.max(20, (controlW - bulkGap) / 2);
+        int bulkY = top + cy - scrollOffset;
+        if (bulkY >= top && bulkY + 20 <= bottom) {
+            Button allOn = Button.builder(Component.literal(cut("Alle an", bulkW - 10)),
+                    b -> sendGamerulesSetAll(true)).bounds(cx, bulkY, bulkW, 20).build();
+            allOn.active = enabledCount < rules.size();
+            allOn.setTooltip(Tooltip.create(Component.literal("Alle Spielregeln einschalten")));
+            this.addRenderableWidget(allOn);
+            Button allOff = Button.builder(Component.literal(cut("Alle aus", bulkW - 10)),
+                    b -> sendGamerulesSetAll(false)).bounds(cx + bulkW + bulkGap, bulkY, bulkW, 20).build();
+            allOff.active = enabledCount > 0;
+            allOff.setTooltip(Tooltip.create(Component.literal("Alle Spielregeln ausschalten")));
+            this.addRenderableWidget(allOff);
+        }
+        cy += 24;
+
+        // Guarded reset (two-click arm like border/sidebar).
+        cy += 6;
+        int resetY = top + cy - scrollOffset;
+        if (resetY >= top && resetY + 20 <= bottom) {
+            String resetText = resetArmed ? "Wirklich zur\u00fccksetzen?" : "Auf Standard zur\u00fccksetzen";
+            MutableComponent resetLabel = Component.literal(cut(resetText, controlW - 10));
+            if (resetArmed) resetLabel.withStyle(ChatFormatting.RED);
+            Button reset = Button.builder(resetLabel, b -> {
+                if (!resetArmed) {
+                    resetArmed = true;
+                    resetArmTicks = RESET_ARM_TICKS;
+                    render(d);
+                } else {
+                    resetArmed = false;
+                    sendGamerulesReset();
+                    render(d);
+                }
+            }).bounds(cx, resetY, controlW, 20).build();
+            reset.active = resetArmed || !isDefault;
+            reset.setTooltip(Tooltip.create(Component.literal("Setzt alle Spielregeln auf den Standard zur\u00fcck")));
+            this.addRenderableWidget(reset);
+        }
+        cy += 24;
         return cy;
+    }
+
+    /** Border/sidebar style checkbox row: item icon left, checkbox with label right of it. */
+    private int addCheckboxRow(int x, int cy, int w, int top, int bottom, String label, String icon,
+                               String tooltip, boolean selected, Checkbox.OnValueChange onChange) {
+        int drawY = top + cy - scrollOffset;
+        if (drawY >= top && drawY + 20 <= bottom) {
+            int boxX = x + 22;
+            Checkbox box = Checkbox.builder(Component.literal(cut(label, Math.max(0, w - 26))), this.font)
+                    .pos(boxX, drawY)
+                    .selected(selected)
+                    .maxWidth(Math.max(20, w - 22))
+                    .onValueChange(onChange)
+                    .build();
+            if (tooltip != null && !tooltip.isBlank()) {
+                box.setTooltip(Tooltip.create(Component.literal(tooltip)));
+            }
+            this.addRenderableWidget(box);
+            ItemStack stack = iconOf(icon);
+            if (!stack.isEmpty()) {
+                this.iconRows.add(new IconRow(stack, x + 2, drawY + 2));
+            }
+        }
+        return cy + 24;
+    }
+
+    private int addYellowNote(int x, int cy, int w, int top, int bottom, String text) {
+        int drawY = top + cy - scrollOffset;
+        if (drawY >= top && drawY + 12 <= bottom) {
+            this.addRenderableWidget(new StringWidget(x, drawY, w, 10,
+                    Component.literal(cut(text, w)).withStyle(ChatFormatting.YELLOW), this.font));
+        }
+        return cy + 16;
+    }
+
+    private void sendGamerule(String key, boolean enabled) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "gamerule");
+        o.addProperty("key", key);
+        o.addProperty("enabled", enabled);
+        MenuCache.action(o);
+    }
+
+    private void sendGamerulesSetAll(boolean enabled) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "gamerules_set_all");
+        o.addProperty("enabled", enabled);
+        MenuCache.action(o);
+    }
+
+    private void sendGamerulesReset() {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "gamerules_reset");
+        MenuCache.action(o);
     }
 
     private int renderEffects(JsonObject d, int x, int cy, int w, int top, int bottom) {
@@ -345,6 +491,9 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
     @Override public void extractRenderState(GuiGraphicsExtractor e, int mx, int my, float pt) {
         super.extractRenderState(e, mx, my, pt);
+        for (IconRow row : this.iconRows) {
+            e.item(row.icon(), row.x(), row.y());
+        }
         JsonObject d = MenuCache.get("event_config", "");
         if (d == null) e.centeredText(this.font, Component.literal("Lade..."), this.width / 2, this.height / 2, 0xFFAAAAAA);
         else if (!getBool(d, "available", false)) e.centeredText(this.font, Component.literal(getStr(d, "error", "Nicht verf\u00fcgbar")), this.width / 2, this.height / 2, 0xFFFF5555);
