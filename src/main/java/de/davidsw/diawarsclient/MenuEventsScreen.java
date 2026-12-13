@@ -114,7 +114,6 @@ public class MenuEventsScreen extends MenuBaseScreen {
         maxScroll = 0;
         scrollOffset = 0;
         boolean inBuild = "BUILD".equals(sessionMode);
-        boolean cancelArmed = getBool(d, "cancelArmed", false);
         String sessionEventName = getStr(d, "sessionEventName", "");
         String buildOnly = "Nur verf\u00fcgbar, w\u00e4hrend du an einem Event baust";
 
@@ -124,14 +123,11 @@ public class MenuEventsScreen extends MenuBaseScreen {
 
         addActionPair(x, y, w,
                 new ActionSpec("Einreichen", "paper", inBuild,
-                        inBuild ? "Reicht dein aktuelles Event zur Pr\u00fcfung ein" : buildOnly,
-                        () -> sendAction("submit", null), false),
-                new ActionSpec(cancelArmed ? "Wirklich l\u00f6schen?" : "L\u00f6schen", "barrier", inBuild,
-                        cancelArmed
-                                ? "L\u00f6scht \u201e" + (sessionEventName.isEmpty() ? "dein Event" : sessionEventName)
-                                  + "\u201c endg\u00fcltig! Erneut klicken zum Best\u00e4tigen (15 s)"
-                                : "L\u00f6scht dein aktuelles Event endg\u00fcltig",
-                        () -> sendAction("cancel", null), cancelArmed));
+                        inBuild ? "Reicht dein aktuelles Event zur Pr\u00fcfung ein (mit R\u00fcckfrage)" : buildOnly,
+                        () -> confirmSubmit(sessionEventName), false),
+                new ActionSpec("L\u00f6schen", "barrier", inBuild,
+                        inBuild ? "L\u00f6scht dein aktuelles Event endg\u00fcltig (mit R\u00fcckfrage)" : buildOnly,
+                        () -> confirmDelete(sessionEventName), true));
         y += 24;
         addActionPair(x, y, w,
                 new ActionSpec("Konfigurieren", "comparator", inBuild,
@@ -140,6 +136,34 @@ public class MenuEventsScreen extends MenuBaseScreen {
                 new ActionSpec("Verlassen", "oak_door", true,
                         "Verl\u00e4sst die aktuelle Event-Welt",
                         () -> sendAction("leave", null), false));
+    }
+
+    /** Confirmation before submitting (the submission can be withdrawn later). */
+    private void confirmSubmit(String sessionEventName) {
+        String namePart = sessionEventName.isEmpty() ? "Dein Event" : "\u201e" + sessionEventName + "\u201c";
+        openChild(new MenuVaultConfirmScreen(this, "Event einreichen",
+                namePart + " wirklich zur Pr\u00fcfung einreichen?\n"
+                        + "Ein Admin pr\u00fcft es und nimmt es dann an oder lehnt es mit Begr\u00fcndung ab.\n"
+                        + "Bis zur Pr\u00fcfung kannst du es \u00fcber \u201eZur\u00fcckziehen\u201c wieder in Bearbeitung nehmen.",
+                "Einreichen", eventsAction("submit")));
+    }
+
+    /** Confirmation before deleting; the server deletes at once for confirmed=true. */
+    private void confirmDelete(String sessionEventName) {
+        String namePart = sessionEventName.isEmpty() ? "Dein Event" : "\u201e" + sessionEventName + "\u201c";
+        JsonObject action = eventsAction("cancel");
+        action.addProperty("confirmed", true);
+        openChild(new MenuVaultConfirmScreen(this, "Event l\u00f6schen",
+                namePart + " wirklich l\u00f6schen?\n"
+                        + "Die Event-Welt wird endg\u00fcltig entfernt \u2013 das l\u00e4sst sich nicht r\u00fcckg\u00e4ngig machen!",
+                "L\u00f6schen", action));
+    }
+
+    private static JsonObject eventsAction(String action) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "events");
+        o.addProperty("action", action);
+        return o;
     }
 
     /** Outside an event world: tabs + vault-selection style rows + create (+) button. */
