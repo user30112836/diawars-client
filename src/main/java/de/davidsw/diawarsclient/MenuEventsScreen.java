@@ -22,8 +22,10 @@ import java.util.List;
  *       with counts) and the list of events in the same layout as the vault
  *       selection list ({@link MenuVaultSelectScreen}: {@link PlayerRows}
  *       rows — creator head | name | action button). The row button joins /
- *       resumes directly; upcoming and submitted rows have a Details button
- *       that selects the row and shows its info in the detail block below.
+ *       resumes directly, and on submitted rows withdraws the submission
+ *       (Zur\u00fcckziehen); upcoming rows have a Details button that selects
+ *       the row and shows its info in the detail block below. The Meine
+ *       labels never carry an owner suffix (it is always you).
  *       A {@code +} icon button anchored bottom-right creates a new event.</li>
  *   <li>Inside an event world: no tabs/list, only the four session buttons
  *       Einreichen / L\u00f6schen / Konfigurieren / Verlassen (the first three
@@ -208,32 +210,40 @@ public class MenuEventsScreen extends MenuBaseScreen {
             for (JsonElement el : building) {
                 if (!el.isJsonObject()) continue;
                 JsonObject ev = el.getAsJsonObject();
-                rows.add(rowData(ev, "building", "Bauen", "Weiterbauen: " + getStr(ev, "name", "?")));
+                RowData base = rowData(ev, "building", "Bauen", "Weiterbauen: " + getStr(ev, "name", "?"));
+                // Meine list: the owner is always you, so never show "(von dir)".
+                rows.add(new RowData(base.id(), base.kind(), getStr(ev, "name", "?"),
+                        base.creator(), base.creatorUuid(), base.buttonLabel(), base.buttonTooltip()));
             }
             for (JsonElement el : submitted) {
                 if (!el.isJsonObject()) continue;
                 JsonObject ev = el.getAsJsonObject();
-                RowData base = rowData(ev, "submitted", "Details", "Zeigt den Einreich-Status");
-                rows.add(new RowData(base.id(), base.kind(), base.label() + " (eingereicht)",
+                RowData base = rowData(ev, "submitted", "Zur\u00fcckziehen",
+                        "Zieht die Einreichung zur\u00fcck \u2013 das Event geht wieder in Bearbeitung");
+                rows.add(new RowData(base.id(), base.kind(), getStr(ev, "name", "?") + " (eingereicht)",
                         base.creator(), base.creatorUuid(), base.buttonLabel(), base.buttonTooltip()));
             }
         }
 
         int btnW = PlayerRows.buttonWidth(w);
-        int buttonX = x + w - btnW - 4;
         int cy = 0;
         for (RowData row : rows) {
             int drawY = this.listTop + cy - scrollOffset;
             // Only fully visible rows: PlayerRows has no partial-row clipping.
             if (drawY >= this.listTop && drawY + PlayerRows.HEIGHT <= this.listBottom) {
+                // "Zur\u00fcckziehen" needs a wider button than the vault rows' "Öffnen".
+                int rowBtnW = "submitted".equals(row.kind())
+                        ? Math.min(110, Math.max(btnW, this.font.width(row.buttonLabel()) + 16))
+                        : btnW;
+                int buttonX = x + w - rowBtnW - 4;
                 this.visibleRows.add(PlayerRows.create(row.label(),
                         PlayerHeadCache.lookup(row.creatorUuid(), row.creator()), x, drawY, w, buttonX));
                 if (row.id().equals(this.selectedId) && row.kind().equals(this.selectedKind)) {
                     this.selectedRowKind = row.kind();
                     this.selectedRowY = drawY;
                 }
-                Button b = Button.builder(Component.literal(cut(row.buttonLabel(), Math.max(10, btnW - 8))),
-                        p -> pressRow(row)).bounds(buttonX, PlayerRows.buttonY(drawY), btnW, 20).build();
+                Button b = Button.builder(Component.literal(cut(row.buttonLabel(), Math.max(10, rowBtnW - 8))),
+                        p -> pressRow(row)).bounds(buttonX, PlayerRows.buttonY(drawY), rowBtnW, 20).build();
                 if (row.buttonTooltip() != null && !row.buttonTooltip().isBlank()) {
                     b.setTooltip(Tooltip.create(Component.literal(row.buttonTooltip())));
                 }
@@ -278,6 +288,7 @@ public class MenuEventsScreen extends MenuBaseScreen {
         switch (row.kind()) {
             case "active" -> sendAction("join", row.id());
             case "building" -> sendAction("resume", row.id());
+            case "submitted" -> sendAction("withdraw", row.id());
             default -> {
                 // Upcoming/submitted: select the row and show its info below the list.
                 this.selectedId = row.id();
