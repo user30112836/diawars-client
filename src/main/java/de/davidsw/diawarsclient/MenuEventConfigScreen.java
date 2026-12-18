@@ -217,6 +217,14 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         }
 
         int top = 62;
+        if (d.has("error") && d.get("error").isJsonPrimitive()) {
+            String error = getStr(d, "error", "");
+            if (!error.isEmpty()) {
+                this.addRenderableWidget(new StringWidget(x, top, w, 10,
+                        Component.literal(cut(error, w)).withStyle(ChatFormatting.YELLOW), this.font));
+                top += 14;
+            }
+        }
         if (tab == TAB_GENERAL) {
             int bottom = this.height - 38;
             int cy = renderGeneral(d, x, 0, w, top, bottom);
@@ -254,11 +262,16 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         this.addRenderableWidget(next);
     }
 
+    private interface ModePress { void run(String mode); }
+
     /**
      * Direct mode choice instead of a rotating button: a 2-row grid of the
      * four game modes, the current one shown selected (disabled, "• ").
+     * Used for the participant entry mode and the builder's personal mode;
+     * [editable] false renders the whole grid read-only.
      */
-    private int addGamemodePicker(JsonObject d, int x, int cy, int w, int top, int bottom, String currentMode) {
+    private int addModePicker(JsonObject d, int x, int cy, int w, int top, int bottom, String currentMode,
+                              boolean editable, ModePress press) {
         List<String> modes = new ArrayList<>();
         JsonArray arr = arr(d, "gameModes");
         for (JsonElement el : arr) {
@@ -275,12 +288,12 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     boolean active = mode.equals(currentMode);
                     String label = (active ? "\u2022 " : "") + gameModeName(mode);
                     Button b = Button.builder(Component.literal(cut(label, Math.max(0, fit[col] - 8))),
-                            p -> sendGamemodeSet(mode))
+                            p -> press.run(mode))
                             .bounds(x + col * (fit[0] + gap), drawY, fit[col], 20).build();
-                    b.active = !active;
+                    b.active = editable && !active;
                     b.setTooltip(Tooltip.create(Component.literal(active
-                            ? "Aktueller Spielmodus f\u00fcr Beitretende"
-                            : "Spielmodus f\u00fcr Beitretende auf " + gameModeName(mode) + " setzen")));
+                            ? "Aktuell eingestellt"
+                            : editable ? "Auf " + gameModeName(mode) + " setzen" : "Nur der Event-Er\u00f6ffner kann das \u00e4ndern")));
                     this.addRenderableWidget(b);
                 }
             }
@@ -291,8 +304,13 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
     private record Preset(String key, String label, Runnable press) {}
 
-    /** Direct-choice preset grid (like the gamemode picker); the current value is disabled with a "• ". */
     private int addPresetGrid(int x, int cy, int w, int top, int bottom, List<Preset> presets, String currentKey, int cols) {
+        return addPresetGrid(x, cy, w, top, bottom, presets, currentKey, cols, true);
+    }
+
+    /** Direct-choice preset grid (like the gamemode picker); the current value is disabled with a "• ". */
+    private int addPresetGrid(int x, int cy, int w, int top, int bottom, List<Preset> presets, String currentKey, int cols,
+                              boolean editable) {
         int[] widths = new int[cols];
         java.util.Arrays.fill(widths, w / cols);
         int[] fit = UiFit.fit(widths, 4, w, 60, 2);
@@ -307,10 +325,10 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     Button b = Button.builder(Component.literal(cut(label, Math.max(0, fit[col] - 8))),
                             p -> preset.press().run())
                             .bounds(x + col * (fit[0] + gap), drawY, fit[col], 20).build();
-                    b.active = !active;
+                    b.active = editable && !active;
                     b.setTooltip(Tooltip.create(Component.literal(active
                             ? "Aktuelle Einstellung"
-                            : "Auf " + preset.label() + " setzen")));
+                            : editable ? "Auf " + preset.label() + " setzen" : "Nur der Event-Er\u00f6ffner kann das \u00e4ndern")));
                     this.addRenderableWidget(b);
                 }
             }
@@ -359,17 +377,45 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         MenuCache.action(o);
     }
 
+    private void sendBuilderGamemodeSet(String mode) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "builder_gamemode_set");
+        o.addProperty("mode", mode);
+        MenuCache.action(o);
+    }
+
+    private void sendPvpModeSet(String mode) {
+        JsonObject o = new JsonObject();
+        o.addProperty("menu", "event_config");
+        o.addProperty("action", "pvp_mode_set");
+        o.addProperty("mode", mode);
+        MenuCache.action(o);
+    }
+
     private int renderGeneral(JsonObject d, int x, int cy, int w, int top, int bottom) {
+        boolean editable = !d.has("editable") || getBool(d, "editable", true);
         String currentMode = getStr(d, "gameMode", "");
         cy = addHeader(x, cy, w, top, bottom, "Spielmodus (f\u00fcr Beitretende)");
-        cy = addGamemodePicker(d, x, cy, w, top, bottom, currentMode);
+        cy = addModePicker(d, x, cy, w, top, bottom, currentMode, editable, mode -> sendGamemodeSet(mode));
+
+        String pvpMode = getStr(d, "pvpMode", "DEFAULT");
+        cy = addHeader(x, cy, w, top, bottom, "PvP (f\u00fcr alle Teilnehmenden)");
+        cy = addPresetGrid(x, cy, w, top, bottom, List.of(
+                new Preset("DEFAULT", "Standard", () -> sendPvpModeSet("DEFAULT")),
+                new Preset("FORCED_ON", "Immer an", () -> sendPvpModeSet("FORCED_ON")),
+                new Preset("FORCED_OFF", "Immer aus", () -> sendPvpModeSet("FORCED_OFF"))),
+                pvpMode, 3, editable);
+        cy = addNote(x, cy, w, top, bottom,
+                "Standard: jeder nach eigenem PvP-Status \u2013 hier nicht \u00e4nderbar. "
+                        + "Immer an/aus gilt f\u00fcr alle und wird sofort \u00fcbernommen.");
 
         boolean adv = getBool(d, "advanceTime", true);
         int fixedTime = getInt(d, "fixedTime", 0);
         cy = addHeader(x, cy, w, top, bottom, "Tageszeit");
         cy = addCheckboxRow(x, cy, w, top, bottom, "Tageszeit fixieren", "clock",
                 "Fixiert die Tageszeit auf die gew\u00e4hlte Uhrzeit \u2013 sonst l\u00e4uft sie normal weiter.",
-                !adv, (box, selected) -> sendTimeFixed(selected));
+                !adv, editable, (box, selected) -> sendTimeFixed(selected));
         if (!adv) {
             int[] ticks = {0, 3000, 6000, 12000, 14000, 18000};
             String[] names = {"Sonnenaufgang", "Vormittag", "Mittag", "Sonnenuntergang", "Abend", "Mitternacht"};
@@ -392,7 +438,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         cy = addHeader(x, cy, w, top, bottom, "Wetter");
         cy = addCheckboxRow(x, cy, w, top, bottom, "Wetter fixieren", "lightning_rod",
                 "Fixiert das Wetter auf die gew\u00e4hlte Einstellung \u2013 sonst wechselt es normal weiter.",
-                weatherFixed, (box, selected) -> sendWeatherFixed(selected));
+                weatherFixed, editable, (box, selected) -> sendWeatherFixed(selected));
         if (weatherFixed) {
             List<Preset> presets = List.of(
                     new Preset("CLEAR", "Klar", () -> sendWeatherPreset("CLEAR")),
@@ -401,6 +447,31 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             cy = addPresetGrid(x, cy, w, top, bottom, presets, fixedWeather, 3);
         }
 
+        cy = addHeader(x, cy, w, top, bottom, "Spawnpunkt");
+        boolean hasSpawn = getBool(d, "hasSpawnPoint", false);
+        if (hasSpawn) {
+            int sx = (int) Math.round(getDouble(d, "spawnX", 0));
+            int sy = (int) Math.round(getDouble(d, "spawnY", 0));
+            int sz = (int) Math.round(getDouble(d, "spawnZ", 0));
+            cy = addNote(x, cy, w, top, bottom,
+                    "Gesetzt: " + sx + ", " + sy + ", " + sz + " \u2013 neue Beitretende und Respawn landen hier (ein Bett hat Vorrang).");
+        } else {
+            cy = addNote(x, cy, w, top, bottom, "Nicht gesetzt \u2013 es gilt der Welt-Spawn.");
+        }
+        cy = addFullButton(x, cy, w, top, bottom, "Aktuelle Position als Spawn setzen", "compass",
+                "Speichert deine aktuelle Position als Spawn f\u00fcr alle Beitretenden", editable,
+                () -> sendAction("spawn_set"));
+        if (hasSpawn) {
+            cy = addFullButton(x, cy, w, top, bottom, "Spawn zur\u00fccksetzen", "barrier",
+                    "Entfernt den gesetzten Spawn \u2013 es gilt wieder der Welt-Spawn", editable,
+                    () -> sendAction("spawn_clear"));
+        }
+
+        cy = addHeader(x, cy, w, top, bottom, "Dein Spielmodus (nur du)");
+        cy = addNote(x, cy, w, top, bottom, "Gilt nur f\u00fcr dich, nicht f\u00fcr Beitretende.");
+        cy = addModePicker(d, x, cy, w, top, bottom, getStr(d, "builderGameMode", ""),
+                editable, mode -> sendBuilderGamemodeSet(mode));
+
         boolean hasCustomInv = getBool(d, "hasCustomInventory", false);
         cy = addHeader(x, cy, w, top, bottom, "Start-Inventar");
         cy = addNote(x, cy, w, top, bottom,
@@ -408,13 +479,13 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                         ? "Konfiguriert: Beitretende starten mit deinem gespeicherten Inventar."
                         : "Standard: Beitretende starten mit leerem Inventar.");
         cy = addFullButton(x, cy, w, top, bottom, "Aktuelles Inventar speichern", "chest",
-                "Speichert dein jetziges Inventar als Start-Inventar f\u00fcr Beitretende",
-                true, () -> sendAction("inv_save"));
+                "Speichert dein jetziges Inventar als Start-Inventar f\u00fcr Beitretende (gilt f\u00fcr neue Beitretende)",
+                editable, () -> sendAction("inv_save"));
         String eventName = getStr(d, "eventName", "");
         String confirmText = "Start-Inventar" + (eventName.isEmpty() ? "" : " von \u201e" + eventName + "\u201c")
                 + " wirklich leeren?\nBeitretende starten dann wieder mit leerem Inventar.";
         cy = addFullButton(x, cy, w, top, bottom, "Start-Inventar leeren", "barrier",
-                "Setzt das Start-Inventar zur\u00fcck auf leer", hasCustomInv,
+                "Setzt das Start-Inventar zur\u00fcck auf leer", editable && hasCustomInv,
                 () -> {
                     JsonObject o = new JsonObject();
                     o.addProperty("menu", "event_config");
@@ -430,6 +501,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
      * label + descriptive tooltip) and a guarded two-click reset.
      */
     private int renderGamerules(JsonObject d, int x, int cy, int w, int top, int bottom) {
+        boolean editable = !d.has("editable") || getBool(d, "editable", true);
         int controlW = Math.min(280, w);
         int cx = x + (w - controlW) / 2;
         JsonArray rules = arr(d, "gamerules");
@@ -472,7 +544,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             String icon = GAMERULE_ICONS.getOrDefault(key, "paper");
             cy = addCheckboxRow(cx, cy, controlW, top, bottom, label, icon,
                     description.isBlank() ? key : key + "\n" + description,
-                    en, (box, selected) -> sendGamerule(key, selected));
+                    en, editable, (box, selected) -> sendGamerule(key, selected));
         }
         // Guarded reset (two-click arm like border/sidebar).
         cy += 6;
@@ -492,7 +564,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     render(d);
                 }
             }).bounds(cx, resetY, controlW, 20).build();
-            reset.active = resetArmed || !isDefault;
+            reset.active = editable && (resetArmed || !isDefault);
             reset.setTooltip(Tooltip.create(Component.literal("Setzt alle Spielregeln auf den Standard zur\u00fcck")));
             this.addRenderableWidget(reset);
         }
@@ -500,9 +572,14 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         return cy;
     }
 
-    /** Border/sidebar style checkbox row: item icon left, checkbox with label right of it. */
     private int addCheckboxRow(int x, int cy, int w, int top, int bottom, String label, String icon,
                                String tooltip, boolean selected, Checkbox.OnValueChange onChange) {
+        return addCheckboxRow(x, cy, w, top, bottom, label, icon, tooltip, selected, true, onChange);
+    }
+
+    /** Border/sidebar style checkbox row: item icon left, checkbox with label right of it. */
+    private int addCheckboxRow(int x, int cy, int w, int top, int bottom, String label, String icon,
+                               String tooltip, boolean selected, boolean editable, Checkbox.OnValueChange onChange) {
         int drawY = top + cy - scrollOffset;
         if (drawY >= top && drawY + 20 <= bottom) {
             int boxX = x + 22;
@@ -512,6 +589,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     .maxWidth(Math.max(20, w - 22))
                     .onValueChange(onChange)
                     .build();
+            box.active = editable;
             if (tooltip != null && !tooltip.isBlank()) {
                 box.setTooltip(Tooltip.create(Component.literal(tooltip)));
             }
@@ -548,6 +626,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     }
 
     private int renderEffects(JsonObject d, int x, int cy, int w, int top, int bottom) {
+        boolean editable = !d.has("editable") || getBool(d, "editable", true);
         JsonArray effects = arr(d, "effects");
         int pageActiveCount = 0;
         for (JsonElement el : effects) {
@@ -570,9 +649,9 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             int stepW = 36;
             int midW = w - stepW * 2 - 8;
             cy = addStepperRow(x, cy, w, top, bottom,
-                    new StepperSpec("\u2013", () -> sendEffect(type, true), "Stufe verringern", level > 0),
+                    new StepperSpec("\u2013", () -> sendEffect(type, true), "Stufe verringern", editable && level > 0),
                     new StepperSpec(midLabel, null, type + ": Stufe " + level + " von " + maxLevel),
-                    new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. " + maxLevel + ")", level < maxLevel),
+                    new StepperSpec("+", () -> sendEffect(type, false), "Stufe erh\u00f6hen (max. " + maxLevel + ")", editable && level < maxLevel),
                     stepW, midW, effectTexture(type));
         }
 
@@ -595,7 +674,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     render(d);
                 }
             }).bounds(x, resetY, w, 20).build();
-            reset.active = resetArmed || anyActive;
+            reset.active = editable && (resetArmed || anyActive);
             reset.setTooltip(Tooltip.create(Component.literal("Entfernt alle konfigurierten Effekte")));
             this.addRenderableWidget(reset);
         }
@@ -754,5 +833,6 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     private static String getStr(JsonObject o, String k, String dflt) { return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsString() : dflt; }
     private static int getInt(JsonObject o, String k, int dflt) { return o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsInt() : dflt; }
     private static boolean getBool(JsonObject o, String k, boolean dflt) { return o.has(k) && o.get(k).isJsonPrimitive() ? o.get(k).getAsBoolean() : dflt; }
+    private static double getDouble(JsonObject o, String k, double dflt) { return o.has(k) && o.get(k).isJsonPrimitive() && o.get(k).getAsJsonPrimitive().isNumber() ? o.get(k).getAsDouble() : dflt; }
     private String cut(String s, int mw) { if (s == null) return ""; if (this.font.width(s) <= mw) return s; return this.font.plainSubstrByWidth(s, Math.max(0, mw - this.font.width("\u2026"))) + "\u2026"; }
 }

@@ -129,9 +129,14 @@ public class MenuEventsScreen extends MenuBaseScreen {
                         inBuild ? "L\u00f6scht dein aktuelles Event endg\u00fcltig (mit R\u00fcckfrage)" : buildOnly,
                         () -> confirmDelete(sessionEventName), false));
         y += 24;
+        boolean canEditConfig = getBool(d, "canEditConfig", false);
+        boolean organizer = canEditConfig && !inBuild;
         addActionPair(x, y, w,
-                new ActionSpec("Konfigurieren", "comparator", inBuild,
-                        inBuild ? "Spielmodus, Tageszeit, Spielregeln, Effekte und Start-Inventar" : buildOnly,
+                new ActionSpec("Konfigurieren", "comparator", canEditConfig,
+                        organizer
+                                ? "Live-Einstellungen f\u00fcr alle Teilnehmenden (PvP, Spielregeln, Effekte, Spawn)"
+                                : inBuild ? "Spielmodus, PvP, Spawn, Tageszeit, Spielregeln, Effekte und Start-Inventar"
+                                : "Nur der Event-Er\u00f6ffner kann die Konfiguration \u00e4ndern",
                         () -> sendAction("config", null), false),
                 new ActionSpec("Verlassen", "oak_door", true,
                         "Verl\u00e4sst die aktuelle Event-Welt",
