@@ -102,15 +102,57 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
     /**
      * Logical rows fitting this GUI height, reported to the server
-     * (gallery-style handshake, capped like theirs). Allgemein sections are
-     * multi-row blocks, so its row unit is the tallest section (spawnpoint
-     * with clear: header + note + 2 buttons = 112px; fixed time with note:
-     * 104px); rules/effects rows are single 24px rows.
+     * (gallery-style handshake, capped like theirs). Rules/effects rows are
+     * single 24px rows. Allgemein packs locally by cumulative section height
+     * (sections vary from 40px to 112px, so a fixed unit wastes space), hence
+     * its handshake value is unused by the server and only needs to be sane.
      */
     private int fitRows() {
+        if (tab == TAB_GENERAL) return 12;
         int rowsTop = 62 + 16;
-        int unit = tab == TAB_GENERAL ? 112 : 24;
-        return Math.min(12, Math.max(1, (rowsBottom() - rowsTop + 4) / unit));
+        return Math.min(12, Math.max(1, (rowsBottom() - rowsTop + 4) / 24));
+    }
+
+    /** Height of one Allgemein section for the given server row set (header 16 + 24px per control row + 16px per note). */
+    private static int sectionHeight(String section, java.util.Set<String> rows, JsonObject d) {
+        return switch (section) {
+            case "gamemode" -> 16 + 48;
+            case "pvp" -> 16 + 24 + 16;
+            case "time" -> {
+                int h = 16 + 24;
+                if (rows.contains("timePresets")) h += 72;
+                if (rows.contains("timeNote")) h += 16;
+                yield h;
+            }
+            case "weather" -> 16 + 24 + (rows.contains("weatherPresets") ? 24 : 0);
+            case "spawn" -> 16 + 16 + 24 + (getBool(d, "hasSpawnPoint", false) ? 24 : 0);
+            case "builderMode" -> 16 + 16 + 48;
+            case "inventory" -> 16 + 16 + 48;
+            default -> 0;
+        };
+    }
+
+    /** Allgemein pages: greedy packing of whole sections by cumulative height. */
+    private List<List<String>> generalPages(java.util.Set<String> rows, JsonObject d, int top) {
+        List<String> sections = new ArrayList<>(List.of("gamemode", "pvp", "time", "weather", "spawn", "builderMode", "inventory"));
+        sections.removeIf(s -> !rows.contains(s));
+        int viewportH = Math.max(20, rowsBottom() - top);
+        List<List<String>> pages = new ArrayList<>();
+        List<String> current = new ArrayList<>();
+        int used = 0;
+        for (String section : sections) {
+            int h = sectionHeight(section, rows, d);
+            if (!current.isEmpty() && used + h > viewportH) {
+                pages.add(current);
+                current = new ArrayList<>();
+                used = 0;
+            }
+            current.add(section);
+            used += h;
+        }
+        if (!current.isEmpty()) pages.add(current);
+        if (pages.isEmpty()) pages.add(new ArrayList<>());
+        return pages;
     }
 
     private int currentPage() {
@@ -214,8 +256,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                 effectsPage = getInt(d, "page", effectsPage);
                 effectsTotalPages = Math.max(1, getInt(d, "totalPages", 1));
             } else {
-                generalPage = getInt(d, "page", generalPage);
-                generalTotalPages = Math.max(1, getInt(d, "totalPages", 1));
+                // Allgemein pages are computed client-side in renderGeneral.
             }
         }
         int w = Math.min(360, this.width - margin * 2);
@@ -249,7 +290,10 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         if (tab == TAB_GENERAL) {
             maxScroll = 0;
             scrollOffset = 0;
-            renderGeneral(d, x, 0, w, top, rowsBottom());
+            List<List<String>> pages = generalPages(generalRowsOf(d), d, top);
+            generalTotalPages = pages.size();
+            generalPage = Math.max(0, Math.min(generalPage, generalTotalPages - 1));
+            renderGeneral(d, x, 0, w, top, rowsBottom(), new java.util.LinkedHashSet<>(pages.get(generalPage)));
             addPageSelector();
         } else if (tab == TAB_GAMERULES) {
             maxScroll = 0;
@@ -423,14 +467,26 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             return rows;
         }
         rows.addAll(List.of("gamemode", "pvp", "time", "weather", "spawn", "builderMode", "inventory"));
+        if (!getBool(d, "advanceTime", true)) {
+            rows.add("timePresets");
+            if (!Set.of(0, 3000, 6000, 12000, 14000, 18000).contains(getInt(d, "fixedTime", 0))) {
+                rows.add("timeNote");
+            }
+        }
+        if (!getStr(d, "fixedWeather", "").isEmpty()) rows.add("weatherPresets");
+        if (getBool(d, "hasSpawnPoint", false)) rows.add("spawnClear");
         return rows;
     }
 
-    private int renderGeneral(JsonObject d, int x, int cy, int w, int top, int bottom) {
+    private int renderGeneral(JsonObject d, int x, int cy, int w, int top, int bottom, java.util.Set<String> pageSections) {
         boolean editable = !d.has("editable") || getBool(d, "editable", true);
-        // The server slices the Allgemein sections into pages (generalRows);
-        // render exactly the rows of the current page, in order.
+        // Sections packed onto this page by cumulative height (see generalPages);
+        // conditional sub-controls (presets/clear/note) follow the live payload.
         java.util.Set<String> rows = generalRowsOf(d);
+        java.util.Set<String> shown = new java.util.LinkedHashSet<>(pageSections);
+        shown.addAll(rows.stream()
+                .filter(r -> r.equals("timePresets") || r.equals("timeNote") || r.equals("weatherPresets") || r.equals("spawnClear"))
+                .toList());
 
         if (rows.contains("gamemode")) {
             String currentMode = getStr(d, "gameMode", "");
