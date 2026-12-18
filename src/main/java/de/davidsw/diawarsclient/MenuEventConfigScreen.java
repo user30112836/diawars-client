@@ -103,12 +103,13 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     /**
      * Logical rows fitting this GUI height, reported to the server
      * (gallery-style handshake, capped like theirs). Allgemein sections are
-     * multi-row blocks, so its row unit is the tallest section (builder mode
-     * picker: note + 2 picker rows); rules/effects rows are single 24px rows.
+     * multi-row blocks, so its row unit is the tallest section (spawnpoint
+     * with clear: header + note + 2 buttons = 112px; fixed time with note:
+     * 104px); rules/effects rows are single 24px rows.
      */
     private int fitRows() {
         int rowsTop = 62 + 16;
-        int unit = tab == TAB_GENERAL ? 72 : 24;
+        int unit = tab == TAB_GENERAL ? 112 : 24;
         return Math.min(12, Math.max(1, (rowsBottom() - rowsTop + 4) / unit));
     }
 
@@ -421,15 +422,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             }
             return rows;
         }
-        rows.addAll(List.of("gamemode", "pvp", "weather", "spawn", "builderMode"));
-        if (!getBool(d, "advanceTime", true)) {
-            rows.add("timePresets");
-            if (!Set.of(0, 3000, 6000, 12000, 14000, 18000).contains(getInt(d, "fixedTime", 0))) {
-                rows.add("timeNote");
-            }
-        }
-        if (!getStr(d, "fixedWeather", "").isEmpty()) rows.add("weatherPresets");
-        if (getBool(d, "hasSpawnPoint", false)) rows.add("spawnClear");
+        rows.addAll(List.of("gamemode", "pvp", "time", "weather", "spawn", "builderMode", "inventory"));
         return rows;
     }
 
@@ -460,57 +453,65 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
         boolean adv = getBool(d, "advanceTime", true);
         int fixedTime = getInt(d, "fixedTime", 0);
-        cy = addHeader(x, cy, w, top, bottom, "Tageszeit");
-        cy = addCheckboxRow(x, cy, w, top, bottom, "Tageszeit fixieren", "clock",
-                "Fixiert die Tageszeit auf die gew\u00e4hlte Uhrzeit \u2013 sonst l\u00e4uft sie normal weiter.",
-                !adv, editable, (box, selected) -> sendTimeFixed(selected));
-        if (rows.contains("timePresets")) {
-            int[] ticks = {0, 3000, 6000, 12000, 14000, 18000};
-            String[] names = {"Sonnenaufgang", "Vormittag", "Mittag", "Sonnenuntergang", "Abend", "Mitternacht"};
-            List<Preset> presets = new ArrayList<>();
-            for (int i = 0; i < ticks.length; i++) {
-                int t = ticks[i];
-                presets.add(new Preset(String.valueOf(t), names[i] + " \u00b7 " + clockOnly(t), () -> sendTimePreset(t)));
+        if (rows.contains("time")) {
+            cy = addHeader(x, cy, w, top, bottom, "Tageszeit");
+            cy = addCheckboxRow(x, cy, w, top, bottom, "Tageszeit fixieren", "clock",
+                    "Fixiert die Tageszeit auf die gew\u00e4hlte Uhrzeit \u2013 sonst l\u00e4uft sie normal weiter.",
+                    !adv, editable, (box, selected) -> sendTimeFixed(selected));
+            if (!adv) {
+                int[] ticks = {0, 3000, 6000, 12000, 14000, 18000};
+                String[] names = {"Sonnenaufgang", "Vormittag", "Mittag", "Sonnenuntergang", "Abend", "Mitternacht"};
+                List<Preset> presets = new ArrayList<>();
+                boolean matchesPreset = false;
+                for (int i = 0; i < ticks.length; i++) {
+                    int t = ticks[i];
+                    if (t == fixedTime) matchesPreset = true;
+                    presets.add(new Preset(String.valueOf(t), names[i] + " \u00b7 " + clockOnly(t), () -> sendTimePreset(t)));
+                }
+                cy = addPresetGrid(x, cy, w, top, bottom, presets, String.valueOf(fixedTime), 2);
+                if (!matchesPreset) {
+                    cy = addNote(x, cy, w, top, bottom,
+                            "Aktuell: " + clockLabel(fixedTime) + " (keine Vorlage) \u2013 eine Vorlage w\u00e4hlen \u00fcberschreibt die Zeit.");
+                }
             }
-            cy = addPresetGrid(x, cy, w, top, bottom, presets, String.valueOf(fixedTime), 2);
-        }
-        if (rows.contains("timeNote")) {
-            cy = addNote(x, cy, w, top, bottom,
-                    "Aktuell: " + clockLabel(fixedTime) + " (keine Vorlage) \u2013 eine Vorlage w\u00e4hlen \u00fcberschreibt die Zeit.");
         }
 
         String fixedWeather = getStr(d, "fixedWeather", "");
         boolean weatherFixed = !fixedWeather.isEmpty();
-        cy = addHeader(x, cy, w, top, bottom, "Wetter");
-        cy = addCheckboxRow(x, cy, w, top, bottom, "Wetter fixieren", "lightning_rod",
-                "Fixiert das Wetter auf die gew\u00e4hlte Einstellung \u2013 sonst wechselt es normal weiter.",
-                weatherFixed, editable, (box, selected) -> sendWeatherFixed(selected));
-        if (rows.contains("weatherPresets")) {
-            List<Preset> presets = List.of(
-                    new Preset("CLEAR", "Klar", () -> sendWeatherPreset("CLEAR")),
-                    new Preset("RAIN", "Regen", () -> sendWeatherPreset("RAIN")),
-                    new Preset("THUNDER", "Gewitter", () -> sendWeatherPreset("THUNDER")));
-            cy = addPresetGrid(x, cy, w, top, bottom, presets, fixedWeather, 3);
+        if (rows.contains("weather")) {
+            cy = addHeader(x, cy, w, top, bottom, "Wetter");
+            cy = addCheckboxRow(x, cy, w, top, bottom, "Wetter fixieren", "lightning_rod",
+                    "Fixiert das Wetter auf die gew\u00e4hlte Einstellung \u2013 sonst wechselt es normal weiter.",
+                    weatherFixed, editable, (box, selected) -> sendWeatherFixed(selected));
+            if (weatherFixed) {
+                List<Preset> presets = List.of(
+                        new Preset("CLEAR", "Klar", () -> sendWeatherPreset("CLEAR")),
+                        new Preset("RAIN", "Regen", () -> sendWeatherPreset("RAIN")),
+                        new Preset("THUNDER", "Gewitter", () -> sendWeatherPreset("THUNDER")));
+                cy = addPresetGrid(x, cy, w, top, bottom, presets, fixedWeather, 3);
+            }
         }
 
-        cy = addHeader(x, cy, w, top, bottom, "Spawnpunkt");
         boolean hasSpawn = getBool(d, "hasSpawnPoint", false);
-        if (hasSpawn) {
-            int sx = (int) Math.round(getDouble(d, "spawnX", 0));
-            int sy = (int) Math.round(getDouble(d, "spawnY", 0));
-            int sz = (int) Math.round(getDouble(d, "spawnZ", 0));
-            cy = addNote(x, cy, w, top, bottom,
-                    "Gesetzt: " + sx + ", " + sy + ", " + sz + " \u2013 neue Beitretende und Respawn landen hier (ein Bett hat Vorrang).");
-        } else {
-            cy = addNote(x, cy, w, top, bottom, "Nicht gesetzt \u2013 es gilt der Welt-Spawn.");
-        }
-        cy = addFullButton(x, cy, w, top, bottom, "Aktuelle Position als Spawn setzen", "compass",
-                "Speichert deine aktuelle Position als Spawn f\u00fcr alle Beitretenden", editable,
-                () -> sendAction("spawn_set"));
-        if (rows.contains("spawnClear")) {
-            cy = addFullButton(x, cy, w, top, bottom, "Spawn zur\u00fccksetzen", "barrier",
-                    "Entfernt den gesetzten Spawn \u2013 es gilt wieder der Welt-Spawn", editable,
-                    () -> sendAction("spawn_clear"));
+        if (rows.contains("spawn")) {
+            cy = addHeader(x, cy, w, top, bottom, "Spawnpunkt");
+            if (hasSpawn) {
+                int sx = (int) Math.round(getDouble(d, "spawnX", 0));
+                int sy = (int) Math.round(getDouble(d, "spawnY", 0));
+                int sz = (int) Math.round(getDouble(d, "spawnZ", 0));
+                cy = addNote(x, cy, w, top, bottom,
+                        "Gesetzt: " + sx + ", " + sy + ", " + sz + " \u2013 neue Beitretende und Respawn landen hier (ein Bett hat Vorrang).");
+            } else {
+                cy = addNote(x, cy, w, top, bottom, "Nicht gesetzt \u2013 es gilt der Welt-Spawn.");
+            }
+            cy = addFullButton(x, cy, w, top, bottom, "Aktuelle Position als Spawn setzen", "compass",
+                    "Speichert deine aktuelle Position als Spawn f\u00fcr alle Beitretenden", editable,
+                    () -> sendAction("spawn_set"));
+            if (hasSpawn) {
+                cy = addFullButton(x, cy, w, top, bottom, "Spawn zur\u00fccksetzen", "barrier",
+                        "Entfernt den gesetzten Spawn \u2013 es gilt wieder der Welt-Spawn", editable,
+                        () -> sendAction("spawn_clear"));
+            }
         }
 
         if (rows.contains("builderMode")) {
@@ -520,26 +521,28 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                     editable, mode -> sendBuilderGamemodeSet(mode));
         }
 
-        boolean hasCustomInv = getBool(d, "hasCustomInventory", false);
-        cy = addHeader(x, cy, w, top, bottom, "Start-Inventar");
-        cy = addNote(x, cy, w, top, bottom,
-                hasCustomInv
-                        ? "Konfiguriert: Beitretende starten mit deinem gespeicherten Inventar."
-                        : "Standard: Beitretende starten mit leerem Inventar.");
-        cy = addFullButton(x, cy, w, top, bottom, "Aktuelles Inventar speichern", "chest",
-                "Speichert dein jetziges Inventar als Start-Inventar f\u00fcr Beitretende (gilt f\u00fcr neue Beitretende)",
-                editable, () -> sendAction("inv_save"));
-        String eventName = getStr(d, "eventName", "");
-        String confirmText = "Start-Inventar" + (eventName.isEmpty() ? "" : " von \u201e" + eventName + "\u201c")
-                + " wirklich leeren?\nBeitretende starten dann wieder mit leerem Inventar.";
-        cy = addFullButton(x, cy, w, top, bottom, "Start-Inventar leeren", "barrier",
-                "Setzt das Start-Inventar zur\u00fcck auf leer", editable && hasCustomInv,
-                () -> {
-                    JsonObject o = new JsonObject();
-                    o.addProperty("menu", "event_config");
-                    o.addProperty("action", "inv_clear");
-                    openChild(new MenuVaultConfirmScreen(this, "Start-Inventar leeren", confirmText, "Leeren", o));
-                });
+        if (rows.contains("inventory")) {
+            boolean hasCustomInv = getBool(d, "hasCustomInventory", false);
+            cy = addHeader(x, cy, w, top, bottom, "Start-Inventar");
+            cy = addNote(x, cy, w, top, bottom,
+                    hasCustomInv
+                            ? "Konfiguriert: Beitretende starten mit deinem gespeicherten Inventar."
+                            : "Standard: Beitretende starten mit leerem Inventar.");
+            cy = addFullButton(x, cy, w, top, bottom, "Aktuelles Inventar speichern", "chest",
+                    "Speichert dein jetziges Inventar als Start-Inventar f\u00fcr Beitretende (gilt f\u00fcr neue Beitretende)",
+                    editable, () -> sendAction("inv_save"));
+            String eventName = getStr(d, "eventName", "");
+            String confirmText = "Start-Inventar" + (eventName.isEmpty() ? "" : " von \u201e" + eventName + "\u201c")
+                    + " wirklich leeren?\nBeitretende starten dann wieder mit leerem Inventar.";
+            cy = addFullButton(x, cy, w, top, bottom, "Start-Inventar leeren", "barrier",
+                    "Setzt das Start-Inventar zur\u00fcck auf leer", editable && hasCustomInv,
+                    () -> {
+                        JsonObject o = new JsonObject();
+                        o.addProperty("menu", "event_config");
+                        o.addProperty("action", "inv_clear");
+                        openChild(new MenuVaultConfirmScreen(this, "Start-Inventar leeren", confirmText, "Leeren", o));
+                    });
+        }
         return cy;
     }
 
