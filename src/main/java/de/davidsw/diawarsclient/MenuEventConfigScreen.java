@@ -871,7 +871,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         JsonObject d = MenuCache.get("event_config", fetchFilter());
         if (d == null) e.centeredText(this.font, Component.literal("Lade..."), this.width / 2, this.height / 2, 0xFFAAAAAA);
         else if (!getBool(d, "available", false)) e.centeredText(this.font, Component.literal(getStr(d, "error", "Nicht verf\u00fcgbar")), this.width / 2, this.height / 2, 0xFFFF5555);
-        else if (tab == TAB_GAMERULES || tab == TAB_EFFECTS) {
+        else {
             e.centeredText(this.font, Component.literal((currentPage() + 1) + "/" + currentTotalPages()),
                     this.width / 2, this.height - 28 + 6, 0xFFAAAAAA);
         }
