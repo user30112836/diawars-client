@@ -77,6 +77,9 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     private int rulesPage = 0;
     private int effectsPage = 0;
     private int generalPage = 0;
+    /** Allgemein section to jump to once new data arrives (set by expanding toggles). */
+    private String pendingFocusSection = null;
+    private int pendingFocusTicks = 0;
     private int rulesTotalPages = 1;
     private int effectsTotalPages = 1;
     private int generalTotalPages = 1;
@@ -190,9 +193,18 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             JsonObject cur = MenuCache.get("event_config", fetchFilter());
             if (cur != null) render(cur);
         }
+        if (pendingFocusSection != null && --pendingFocusTicks <= 0) {
+            // The expected data never arrived; drop the stale focus instead of jumping later.
+            pendingFocusSection = null;
+        }
         JsonObject d = MenuCache.get("event_config", fetchFilter());
         if (d == null || (lastData != null && d.toString().equals(lastData.toString()))) return;
         lastData = d;
+        String focus = pendingFocusSection;
+        pendingFocusSection = null;
+        if (focus != null && tab == TAB_GENERAL) {
+            navigateToSection(focus, d);
+        }
         this.clearWidgets(); this.clearIcons();
         render(d);
     }
@@ -401,7 +413,26 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         return cy;
     }
 
+    /** After an expanding toggle the new controls may re-pack onto another page: follow them there. */
+    private void focusSection(String section) {
+        this.pendingFocusSection = section;
+        this.pendingFocusTicks = 100;
+    }
+
+    private void navigateToSection(String section, JsonObject d) {
+        int top = 62;
+        if (d.has("error") && d.get("error").isJsonPrimitive() && !getStr(d, "error", "").isEmpty()) top += 14;
+        List<List<String>> pages = generalPages(generalRowsOf(d), d, top);
+        for (int i = 0; i < pages.size(); i++) {
+            if (pages.get(i).contains(section)) {
+                generalPage = i;
+                return;
+            }
+        }
+    }
+
     private void sendTimeFixed(boolean fixed) {
+        if (fixed) focusSection("time");
         JsonObject o = new JsonObject();
         o.addProperty("menu", "event_config");
         o.addProperty("action", "time_fixed_set");
@@ -415,6 +446,11 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         o.addProperty("action", "time_preset");
         o.addProperty("ticks", ticks);
         MenuCache.action(o);
+    }
+
+    private void sendWeatherFixedFocus(boolean fixed) {
+        if (fixed) focusSection("weather");
+        sendWeatherFixed(fixed);
     }
 
     private void sendWeatherFixed(boolean fixed) {
@@ -538,7 +574,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             cy = addHeader(x, cy, w, top, bottom, "Wetter");
             cy = addCheckboxRow(x, cy, w, top, bottom, "Wetter fixieren", "lightning_rod",
                     "Fixiert das Wetter auf die gew\u00e4hlte Einstellung \u2013 sonst wechselt es normal weiter.",
-                    weatherFixed, editable, (box, selected) -> sendWeatherFixed(selected));
+                    weatherFixed, editable, (box, selected) -> sendWeatherFixedFocus(selected));
             if (weatherFixed) {
                 List<Preset> presets = List.of(
                         new Preset("CLEAR", "Klar", () -> sendWeatherPreset("CLEAR")),
