@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Event configuration in three tabs (Allgemein / Spielregeln / Effekte),
@@ -75,17 +76,19 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
     private int resetArmTicks = 0;
     private int rulesPage = 0;
     private int effectsPage = 0;
+    private int generalPage = 0;
     private int rulesTotalPages = 1;
     private int effectsTotalPages = 1;
+    private int generalTotalPages = 1;
     private final List<IconRow> iconRows = new ArrayList<>();
     private final List<EffectIconRow> effectIconRows = new ArrayList<>();
 
-    /** Section filter: paginated tabs ask for their slice ("rules:<page>"), Allgemein everything. */
+    /** Section filter: every tab asks for its page slice ("general:<page>", "rules:<page>", ...). */
     private String fetchFilter() {
         return switch (tab) {
             case TAB_GAMERULES -> "rules:" + rulesPage;
             case TAB_EFFECTS -> "effects:" + effectsPage;
-            default -> "";
+            default -> "general:" + generalPage;
         };
     }
 
@@ -97,18 +100,32 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         return this.height - 28 - 6 - footerHeight();
     }
 
-    /** Rows fitting this GUI height, reported to the server (gallery-style handshake, capped like theirs). */
+    /**
+     * Logical rows fitting this GUI height, reported to the server
+     * (gallery-style handshake, capped like theirs). Allgemein sections are
+     * multi-row blocks, so its row unit is the tallest section (builder mode
+     * picker: note + 2 picker rows); rules/effects rows are single 24px rows.
+     */
     private int fitRows() {
         int rowsTop = 62 + 16;
-        return Math.min(12, Math.max(1, (rowsBottom() - rowsTop + 4) / 24));
+        int unit = tab == TAB_GENERAL ? 72 : 24;
+        return Math.min(12, Math.max(1, (rowsBottom() - rowsTop + 4) / unit));
     }
 
     private int currentPage() {
-        return tab == TAB_GAMERULES ? rulesPage : effectsPage;
+        return switch (tab) {
+            case TAB_GAMERULES -> rulesPage;
+            case TAB_EFFECTS -> effectsPage;
+            default -> generalPage;
+        };
     }
 
     private int currentTotalPages() {
-        return tab == TAB_GAMERULES ? rulesTotalPages : effectsTotalPages;
+        return switch (tab) {
+            case TAB_GAMERULES -> rulesTotalPages;
+            case TAB_EFFECTS -> effectsTotalPages;
+            default -> generalTotalPages;
+        };
     }
 
     public MenuEventConfigScreen(Screen parent) { super("Event-Konfiguration", parent); }
@@ -172,7 +189,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         } else if (tab == TAB_EFFECTS) {
             effectsPage = Math.max(0, effectsPage + delta);
         } else {
-            return;
+            generalPage = Math.max(0, generalPage + delta);
         }
         lastData = null;
         MenuCache.fetch("event_config", fetchFilter());
@@ -195,6 +212,9 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             } else if (tab == TAB_EFFECTS) {
                 effectsPage = getInt(d, "page", effectsPage);
                 effectsTotalPages = Math.max(1, getInt(d, "totalPages", 1));
+            } else {
+                generalPage = getInt(d, "page", generalPage);
+                generalTotalPages = Math.max(1, getInt(d, "totalPages", 1));
             }
         }
         int w = Math.min(360, this.width - margin * 2);
@@ -226,11 +246,10 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             }
         }
         if (tab == TAB_GENERAL) {
-            int bottom = this.height - 38;
-            int cy = renderGeneral(d, x, 0, w, top, bottom);
-            int viewportH = Math.max(20, bottom - top);
-            maxScroll = Math.max(0, cy - viewportH);
-            scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset));
+            maxScroll = 0;
+            scrollOffset = 0;
+            renderGeneral(d, x, 0, w, top, rowsBottom());
+            addPageSelector();
         } else if (tab == TAB_GAMERULES) {
             maxScroll = 0;
             scrollOffset = 0;
@@ -393,22 +412,51 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         MenuCache.action(o);
     }
 
+    /** The Allgemein section rows of the current page (older servers send none -> show everything). */
+    private static java.util.Set<String> generalRowsOf(JsonObject d) {
+        java.util.Set<String> rows = new java.util.LinkedHashSet<>();
+        if (d.has("generalRows") && d.get("generalRows").isJsonArray()) {
+            for (JsonElement el : d.getAsJsonArray("generalRows")) {
+                if (el.isJsonPrimitive()) rows.add(el.getAsString());
+            }
+            return rows;
+        }
+        rows.addAll(List.of("gamemode", "pvp", "weather", "spawn", "builderMode"));
+        if (!getBool(d, "advanceTime", true)) {
+            rows.add("timePresets");
+            if (!Set.of(0, 3000, 6000, 12000, 14000, 18000).contains(getInt(d, "fixedTime", 0))) {
+                rows.add("timeNote");
+            }
+        }
+        if (!getStr(d, "fixedWeather", "").isEmpty()) rows.add("weatherPresets");
+        if (getBool(d, "hasSpawnPoint", false)) rows.add("spawnClear");
+        return rows;
+    }
+
     private int renderGeneral(JsonObject d, int x, int cy, int w, int top, int bottom) {
         boolean editable = !d.has("editable") || getBool(d, "editable", true);
-        String currentMode = getStr(d, "gameMode", "");
-        cy = addHeader(x, cy, w, top, bottom, "Spielmodus (f\u00fcr Beitretende)");
-        cy = addModePicker(d, x, cy, w, top, bottom, currentMode, editable, mode -> sendGamemodeSet(mode));
+        // The server slices the Allgemein sections into pages (generalRows);
+        // render exactly the rows of the current page, in order.
+        java.util.Set<String> rows = generalRowsOf(d);
 
-        String pvpMode = getStr(d, "pvpMode", "DEFAULT");
-        cy = addHeader(x, cy, w, top, bottom, "PvP (f\u00fcr alle Teilnehmenden)");
-        cy = addPresetGrid(x, cy, w, top, bottom, List.of(
-                new Preset("DEFAULT", "Standard", () -> sendPvpModeSet("DEFAULT")),
-                new Preset("FORCED_ON", "Immer an", () -> sendPvpModeSet("FORCED_ON")),
-                new Preset("FORCED_OFF", "Immer aus", () -> sendPvpModeSet("FORCED_OFF"))),
-                pvpMode, 3, editable);
-        cy = addNote(x, cy, w, top, bottom,
-                "Standard: jeder nach eigenem PvP-Status \u2013 hier nicht \u00e4nderbar. "
-                        + "Immer an/aus gilt f\u00fcr alle und wird sofort \u00fcbernommen.");
+        if (rows.contains("gamemode")) {
+            String currentMode = getStr(d, "gameMode", "");
+            cy = addHeader(x, cy, w, top, bottom, "Spielmodus (f\u00fcr Beitretende)");
+            cy = addModePicker(d, x, cy, w, top, bottom, currentMode, editable, mode -> sendGamemodeSet(mode));
+        }
+
+        if (rows.contains("pvp")) {
+            String pvpMode = getStr(d, "pvpMode", "DEFAULT");
+            cy = addHeader(x, cy, w, top, bottom, "PvP (f\u00fcr alle Teilnehmenden)");
+            cy = addPresetGrid(x, cy, w, top, bottom, List.of(
+                    new Preset("DEFAULT", "Standard", () -> sendPvpModeSet("DEFAULT")),
+                    new Preset("FORCED_ON", "Immer an", () -> sendPvpModeSet("FORCED_ON")),
+                    new Preset("FORCED_OFF", "Immer aus", () -> sendPvpModeSet("FORCED_OFF"))),
+                    pvpMode, 3, editable);
+            cy = addNote(x, cy, w, top, bottom,
+                    "Standard: jeder nach eigenem PvP-Status \u2013 hier nicht \u00e4nderbar. "
+                            + "Immer an/aus gilt f\u00fcr alle und wird sofort \u00fcbernommen.");
+        }
 
         boolean adv = getBool(d, "advanceTime", true);
         int fixedTime = getInt(d, "fixedTime", 0);
@@ -416,21 +464,19 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         cy = addCheckboxRow(x, cy, w, top, bottom, "Tageszeit fixieren", "clock",
                 "Fixiert die Tageszeit auf die gew\u00e4hlte Uhrzeit \u2013 sonst l\u00e4uft sie normal weiter.",
                 !adv, editable, (box, selected) -> sendTimeFixed(selected));
-        if (!adv) {
+        if (rows.contains("timePresets")) {
             int[] ticks = {0, 3000, 6000, 12000, 14000, 18000};
             String[] names = {"Sonnenaufgang", "Vormittag", "Mittag", "Sonnenuntergang", "Abend", "Mitternacht"};
             List<Preset> presets = new ArrayList<>();
-            boolean matchesPreset = false;
             for (int i = 0; i < ticks.length; i++) {
                 int t = ticks[i];
-                if (t == fixedTime) matchesPreset = true;
                 presets.add(new Preset(String.valueOf(t), names[i] + " \u00b7 " + clockOnly(t), () -> sendTimePreset(t)));
             }
             cy = addPresetGrid(x, cy, w, top, bottom, presets, String.valueOf(fixedTime), 2);
-            if (!matchesPreset) {
-                cy = addNote(x, cy, w, top, bottom,
-                        "Aktuell: " + clockLabel(fixedTime) + " (keine Vorlage) \u2013 eine Vorlage w\u00e4hlen \u00fcberschreibt die Zeit.");
-            }
+        }
+        if (rows.contains("timeNote")) {
+            cy = addNote(x, cy, w, top, bottom,
+                    "Aktuell: " + clockLabel(fixedTime) + " (keine Vorlage) \u2013 eine Vorlage w\u00e4hlen \u00fcberschreibt die Zeit.");
         }
 
         String fixedWeather = getStr(d, "fixedWeather", "");
@@ -439,7 +485,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         cy = addCheckboxRow(x, cy, w, top, bottom, "Wetter fixieren", "lightning_rod",
                 "Fixiert das Wetter auf die gew\u00e4hlte Einstellung \u2013 sonst wechselt es normal weiter.",
                 weatherFixed, editable, (box, selected) -> sendWeatherFixed(selected));
-        if (weatherFixed) {
+        if (rows.contains("weatherPresets")) {
             List<Preset> presets = List.of(
                     new Preset("CLEAR", "Klar", () -> sendWeatherPreset("CLEAR")),
                     new Preset("RAIN", "Regen", () -> sendWeatherPreset("RAIN")),
@@ -461,16 +507,18 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         cy = addFullButton(x, cy, w, top, bottom, "Aktuelle Position als Spawn setzen", "compass",
                 "Speichert deine aktuelle Position als Spawn f\u00fcr alle Beitretenden", editable,
                 () -> sendAction("spawn_set"));
-        if (hasSpawn) {
+        if (rows.contains("spawnClear")) {
             cy = addFullButton(x, cy, w, top, bottom, "Spawn zur\u00fccksetzen", "barrier",
                     "Entfernt den gesetzten Spawn \u2013 es gilt wieder der Welt-Spawn", editable,
                     () -> sendAction("spawn_clear"));
         }
 
-        cy = addHeader(x, cy, w, top, bottom, "Dein Spielmodus (nur du)");
-        cy = addNote(x, cy, w, top, bottom, "Gilt nur f\u00fcr dich, nicht f\u00fcr Beitretende.");
-        cy = addModePicker(d, x, cy, w, top, bottom, getStr(d, "builderGameMode", ""),
-                editable, mode -> sendBuilderGamemodeSet(mode));
+        if (rows.contains("builderMode")) {
+            cy = addHeader(x, cy, w, top, bottom, "Dein Spielmodus (nur du)");
+            cy = addNote(x, cy, w, top, bottom, "Gilt nur f\u00fcr dich, nicht f\u00fcr Beitretende.");
+            cy = addModePicker(d, x, cy, w, top, bottom, getStr(d, "builderGameMode", ""),
+                    editable, mode -> sendBuilderGamemodeSet(mode));
+        }
 
         boolean hasCustomInv = getBool(d, "hasCustomInventory", false);
         cy = addHeader(x, cy, w, top, bottom, "Start-Inventar");
