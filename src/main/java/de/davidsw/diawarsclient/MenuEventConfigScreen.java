@@ -488,13 +488,13 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
                 .filter(r -> r.equals("timePresets") || r.equals("timeNote") || r.equals("weatherPresets") || r.equals("spawnClear"))
                 .toList());
 
-        if (rows.contains("gamemode")) {
+        if (shown.contains("gamemode")) {
             String currentMode = getStr(d, "gameMode", "");
             cy = addHeader(x, cy, w, top, bottom, "Spielmodus (f\u00fcr Beitretende)");
             cy = addModePicker(d, x, cy, w, top, bottom, currentMode, editable, mode -> sendGamemodeSet(mode));
         }
 
-        if (rows.contains("pvp")) {
+        if (shown.contains("pvp")) {
             String pvpMode = getStr(d, "pvpMode", "DEFAULT");
             cy = addHeader(x, cy, w, top, bottom, "PvP (f\u00fcr alle Teilnehmenden)");
             cy = addPresetGrid(x, cy, w, top, bottom, List.of(
@@ -509,7 +509,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
         boolean adv = getBool(d, "advanceTime", true);
         int fixedTime = getInt(d, "fixedTime", 0);
-        if (rows.contains("time")) {
+        if (shown.contains("time")) {
             cy = addHeader(x, cy, w, top, bottom, "Tageszeit");
             cy = addCheckboxRow(x, cy, w, top, bottom, "Tageszeit fixieren", "clock",
                     "Fixiert die Tageszeit auf die gew\u00e4hlte Uhrzeit \u2013 sonst l\u00e4uft sie normal weiter.",
@@ -534,7 +534,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
 
         String fixedWeather = getStr(d, "fixedWeather", "");
         boolean weatherFixed = !fixedWeather.isEmpty();
-        if (rows.contains("weather")) {
+        if (shown.contains("weather")) {
             cy = addHeader(x, cy, w, top, bottom, "Wetter");
             cy = addCheckboxRow(x, cy, w, top, bottom, "Wetter fixieren", "lightning_rod",
                     "Fixiert das Wetter auf die gew\u00e4hlte Einstellung \u2013 sonst wechselt es normal weiter.",
@@ -549,7 +549,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
         }
 
         boolean hasSpawn = getBool(d, "hasSpawnPoint", false);
-        if (rows.contains("spawn")) {
+        if (shown.contains("spawn")) {
             cy = addHeader(x, cy, w, top, bottom, "Spawnpunkt");
             if (hasSpawn) {
                 int sx = (int) Math.round(getDouble(d, "spawnX", 0));
@@ -570,14 +570,14 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             }
         }
 
-        if (rows.contains("builderMode")) {
+        if (shown.contains("builderMode")) {
             cy = addHeader(x, cy, w, top, bottom, "Dein Spielmodus (nur du)");
             cy = addNote(x, cy, w, top, bottom, "Gilt nur f\u00fcr dich, nicht f\u00fcr Beitretende.");
             cy = addModePicker(d, x, cy, w, top, bottom, getStr(d, "builderGameMode", ""),
                     editable, mode -> sendBuilderGamemodeSet(mode));
         }
 
-        if (rows.contains("inventory")) {
+        if (shown.contains("inventory")) {
             boolean hasCustomInv = getBool(d, "hasCustomInventory", false);
             cy = addHeader(x, cy, w, top, bottom, "Start-Inventar");
             cy = addNote(x, cy, w, top, bottom,
