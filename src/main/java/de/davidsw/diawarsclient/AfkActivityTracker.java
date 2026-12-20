@@ -63,6 +63,7 @@ public final class AfkActivityTracker {
     /** {@link #inputTicks} value of the last successfully sent report. */
     private static long sentInputTicks;
     private static int ticksSinceSend;
+    private static int detectCalls;
 
     private AfkActivityTracker() {
     }
@@ -150,7 +151,9 @@ public final class AfkActivityTracker {
                 input = true;
             }
         }
-        return input || anyDeviceDown(client);
+        // Polling ~140 GLFW keys every tick is wasteful; input reporting is
+         // throttled to 1s anyway, so poll devices on alternate ticks.
+        return input || (++detectCalls % 2 == 0 && anyDeviceDown(client));
     }
 
     /** Any physical key or mouse button currently held down (GLFW state). */

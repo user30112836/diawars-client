@@ -18,6 +18,19 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private final String label;
     private final int mapId;
     private final String[][] parts; // [file, mapId, no?]
+    private java.util.Map<Integer, String[]> partsByNoCache;
+
+    private java.util.Map<Integer, String[]> partsByNoCache() {
+        if (this.partsByNoCache == null) {
+            java.util.Map<Integer, String[]> byNo = new java.util.HashMap<>();
+            for (int i = 0; i < this.parts.length; i++) {
+                int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
+                byNo.put(no, this.parts[i]);
+            }
+            this.partsByNoCache = byNo;
+        }
+        return this.partsByNoCache;
+    }
     private final int patternRows;
     private final int patternCols;
     private final boolean[] selected;
@@ -354,11 +367,8 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
     private void renderPattern(GuiGraphicsExtractor e, int areaTop, int maxW, int maxH) {
         int rows = this.patternRows > 0 ? this.patternRows : 1;
         int cols = this.patternCols > 0 ? this.patternCols : this.parts.length;
-        java.util.Map<Integer, String[]> byNo = new java.util.HashMap<>();
-        for (int i = 0; i < this.parts.length; i++) {
-            int no = parseInt(this.parts[i].length > 2 ? this.parts[i][2] : String.valueOf(i + 1), i + 1);
-            byNo.put(no, this.parts[i]);
-        }
+        java.util.Map<Integer, String[]> byNo = this.partsByNoCache();
+
         int cell = Math.max(1, Math.min(maxW / cols, maxH / rows));
         int gridW = cell * cols;
         int gridH = cell * rows;

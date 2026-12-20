@@ -488,6 +488,10 @@ public class ImageUploadScreen extends Screen {
     }
 
     private void refreshList() {
+        // Invalidate queued thumbnail jobs from the previous list state so
+        // the prepare thread does not decode rows nobody sees anymore.
+        this.thumbEpoch++;
+        this.thumbPending.clear();
         File previousSelection = this.lastSelectedFile;
         List<File> files = ImageUploader.listImages(this.folder);
         String info = this.folder.isDirectory() ? files.size() + " Bilder" : "Ordner fehlt";
@@ -642,6 +646,12 @@ public class ImageUploadScreen extends Screen {
         }
         final int epoch = this.thumbEpoch;
         ImageUploader.runBackground(() -> {
+            if (epoch != this.thumbEpoch) {
+                if (this.minecraft != null) {
+                    this.minecraft.execute(() -> this.thumbPending.remove(key));
+                }
+                return;
+            }
             ImageUploader.ImageInfo info = ImageUploader.probeImage(file);
             NativeImage thumb = null;
             if (file.length() <= ImageUploader.MAX_SOURCE_BYTES) {
@@ -747,7 +757,8 @@ public class ImageUploadScreen extends Screen {
                 int contentY = this.getContentY();
                 int textX = contentX + THUMB_SIZE + 6;
                 int availW = Math.max(10, this.getContentWidth() - THUMB_SIZE - 10);
-                Identifier thumb = ImageUploadScreen.this.thumbTextures.get(thumbKey(this.file));
+                String rowKey = thumbKey(this.file);
+                Identifier thumb = ImageUploadScreen.this.thumbTextures.get(rowKey);
                 if (thumb != null) {
                     extractor.blit(RenderPipelines.GUI_TEXTURED, thumb,
                             contentX + 2, contentY + 2, 0.0F, 0.0F, THUMB_SIZE, THUMB_SIZE, 48, 48, 48, 48);
@@ -760,7 +771,7 @@ public class ImageUploadScreen extends Screen {
                 }
                 extractor.text(this.font, Component.literal(shortenToFit(this.file.getName(), availW)),
                         textX, contentY + 4, hovered ? 0xFFFFFFA0 : 0xFFFFFFFF);
-                ImageUploader.ImageInfo info = ImageUploadScreen.this.infoCache.get(thumbKey(this.file));
+                ImageUploader.ImageInfo info = ImageUploadScreen.this.infoCache.get(rowKey);
                 String meta = info != null && info.width() > 0
                         ? info.format() + " · " + info.width() + "×" + info.height()
                                 + " · " + ImageUploader.formatBytes(info.bytes())
@@ -774,10 +785,19 @@ public class ImageUploadScreen extends Screen {
                 if (this.font.width(text) <= maxWidth) {
                     return text;
                 }
-                while (text.length() > 1 && this.font.width(text + "...") > maxWidth) {
-                    text = text.substring(0, text.length() - 1);
+                // Binary search the longest fitting prefix (the old loop
+                // re-measured the whole string per removed character).
+                int lo = 1;
+                int hi = text.length();
+                while (lo < hi) {
+                    int mid = (lo + hi + 1) / 2;
+                    if (this.font.width(text.substring(0, mid) + "...") <= maxWidth) {
+                        lo = mid;
+                    } else {
+                        hi = mid - 1;
+                    }
                 }
-                return text + "...";
+                return text.substring(0, lo) + "...";
             }
         }
     }

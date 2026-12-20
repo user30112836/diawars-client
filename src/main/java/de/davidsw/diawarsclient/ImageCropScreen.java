@@ -84,6 +84,11 @@ public class ImageCropScreen extends Screen {
 
     private DynamicTexture previewTexture;
     private int imageWidth;
+    /** Actual preview texture size (capped; logical dims stay in imageWidth/Height). */
+    private int previewTexW;
+    private int loadedLogicalW;
+    private int loadedLogicalH;
+    private int previewTexH;
     private int imageHeight;
     private int canvasSide;
     private String loadError;
@@ -305,7 +310,7 @@ public class ImageCropScreen extends Screen {
         if (x1 <= x0 || y1 <= y0) {
             return;
         }
-        int cell = 8;
+        int cell = 16;
         int row = 0;
         for (int y = y0; y < y1; y += cell, row++) {
             int col = 0;
@@ -332,12 +337,10 @@ public class ImageCropScreen extends Screen {
         int sy0 = drawY + (int) Math.round((this.selY + off) * scale);
         int sx1 = drawX + (int) Math.round((this.selX + this.selW + off) * scale);
         int sy1 = drawY + (int) Math.round((this.selY + this.selH + off) * scale);
-        int[][] corners = {{sx0, sy0}, {sx1, sy0}, {sx0, sy1}, {sx1, sy1}};
-        for (int i = 0; i < corners.length; i++) {
-            if (Math.abs(mouseX - corners[i][0]) <= 9 && Math.abs(mouseY - corners[i][1]) <= 9) {
-                return i + 1;
-            }
-        }
+        if (Math.abs(mouseX - sx0) <= 9 && Math.abs(mouseY - sy0) <= 9) return 1;
+        if (Math.abs(mouseX - sx1) <= 9 && Math.abs(mouseY - sy0) <= 9) return 2;
+        if (Math.abs(mouseX - sx0) <= 9 && Math.abs(mouseY - sy1) <= 9) return 3;
+        if (Math.abs(mouseX - sx1) <= 9 && Math.abs(mouseY - sy1) <= 9) return 4;
         return 0;
     }
 
@@ -671,6 +674,10 @@ public class ImageCropScreen extends Screen {
             if (error == null) {
                 try {
                     BufferedImage decoded = ImageIO.read(file);
+                    if (decoded != null) {
+                        this.loadedLogicalW = decoded.getWidth();
+                        this.loadedLogicalH = decoded.getHeight();
+                    }
                     if (decoded == null || decoded.getWidth() < 1 || decoded.getHeight() < 1) {
                         error = "Kein lesbares Bild (PNG/JPG/GIF/BMP).";
                     } else {
@@ -685,8 +692,27 @@ public class ImageCropScreen extends Screen {
                         } finally {
                             g.dispose();
                         }
+                        // Cap the preview texture: an 8000px source would
+                        // otherwise spend ~256MB GPU + CPU copies for a
+                        // texture only ever drawn scaled down to screen size.
+                        // Selection math keeps using the logical dimensions.
+                        BufferedImage toEncode = rgb;
+                        int maxDim = Math.max(rgb.getWidth(), rgb.getHeight());
+                        if (maxDim > 2048) {
+                            double factor = 2048.0 / maxDim;
+                            int nw = Math.max(1, (int) (rgb.getWidth() * factor));
+                            int nh = Math.max(1, (int) (rgb.getHeight() * factor));
+                            BufferedImage scaled = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_RGB);
+                            java.awt.Graphics2D sg = scaled.createGraphics();
+                            try {
+                                sg.drawImage(rgb, 0, 0, nw, nh, null);
+                            } finally {
+                                sg.dispose();
+                            }
+                            toEncode = scaled;
+                        }
                         ByteArrayOutputStream png = new ByteArrayOutputStream();
-                        if (!ImageIO.write(rgb, "png", png)) {
+                        if (!ImageIO.write(toEncode, "png", png)) {
                             throw new IOException("Kodieren fehlgeschlagen.");
                         }
                         image = NativeImage.read(new ByteArrayInputStream(png.toByteArray()));
@@ -719,8 +745,12 @@ public class ImageCropScreen extends Screen {
             this.loadError = error != null ? error : "Vorschau fehlgeschlagen.";
             return;
         }
-        this.imageWidth = image.getWidth();
-        this.imageHeight = image.getHeight();
+        // Logical (selection-math) dimensions may exceed the capped
+        // texture size; remember both.
+        this.imageWidth = this.loadedLogicalW > 0 ? this.loadedLogicalW : image.getWidth();
+        this.imageHeight = this.loadedLogicalH > 0 ? this.loadedLogicalH : image.getHeight();
+        this.previewTexW = image.getWidth();
+        this.previewTexH = image.getHeight();
         this.minecraft.getTextureManager().release(PREVIEW_ID);
         this.previewTexture = new DynamicTexture(() -> "diawars crop preview", image);
         this.minecraft.getTextureManager().register(PREVIEW_ID, this.previewTexture);
@@ -1014,9 +1044,11 @@ public class ImageCropScreen extends Screen {
         int imgY = canvasY0 + (int) Math.round(this.imageOffsetY() * scale);
         int imgW = Math.max(1, (int) Math.round(this.imageWidth * scale));
         int imgH = Math.max(1, (int) Math.round(this.imageHeight * scale));
+        int texW = this.previewTexW > 0 ? this.previewTexW : this.imageWidth;
+        int texH = this.previewTexH > 0 ? this.previewTexH : this.imageHeight;
         extractor.blit(RenderPipelines.GUI_TEXTURED, PREVIEW_ID,
                 imgX, imgY, 0.0F, 0.0F, imgW, imgH,
-                this.imageWidth, this.imageHeight, this.imageWidth, this.imageHeight);
+                texW, texH, texW, texH);
 
         // Checkerboard over the transparent padding (canvas around the image,
         // plus the split-mode overhang beyond the canvas) so it cannot be
