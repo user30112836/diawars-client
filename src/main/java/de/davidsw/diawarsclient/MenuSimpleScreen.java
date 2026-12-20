@@ -23,6 +23,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
     private JsonObject lastData;
     private final List<Button> actionButtons = new ArrayList<>();
     private final List<net.minecraft.world.item.ItemStack> actionIcons = new ArrayList<>();
+    private final List<List<String>> actionLores = new ArrayList<>();
     private List<String> hoveredLore = List.of();
     private int refetchIn = 40;
     private int scrollOffset = 0;
@@ -39,6 +40,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
         this.clearWidgets(); this.clearIcons();
         this.actionButtons.clear();
         this.actionIcons.clear();
+        this.actionLores.clear();
         MenuCache.fetch(section, filter);
         JsonObject data = MenuCache.get(section, filter);
         if (data != null) {
@@ -80,6 +82,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
         this.clearWidgets(); this.clearIcons();
         this.actionButtons.clear();
         this.actionIcons.clear();
+        this.actionLores.clear();
         renderData(data);
     }
 
@@ -135,6 +138,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
             this.addRenderableWidget(btn);
             this.actionButtons.add(btn);
             this.actionIcons.add(iconOf(getStr(b, "icon", "")));
+            this.actionLores.add(readLore(b));
         }
 
 
@@ -159,10 +163,6 @@ public class MenuSimpleScreen extends MenuBaseScreen {
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
         this.hoveredLore = List.of();
         JsonObject data = MenuCache.get(section, filter);
-        if (data != null) {
-            List<JsonObject> buttons = readButtons(data);
-            // find hovered button by matching y/label order is brittle; easier check widget hover
-        }
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
 
         for (int i = 0; i < actionButtons.size() && i < actionIcons.size(); i++) {
@@ -172,15 +172,15 @@ public class MenuSimpleScreen extends MenuBaseScreen {
             extractor.item(icon, btn.getX() + 4, btn.getY() + 2);
         }
 
-        // Render lore for hovered action button
+        // Render lore for hovered action button (index-aligned with the
+        // visible buttons: off-screen buttons were skipped at build time,
+        // so re-indexing the full sorted list here showed wrong lore).
         if (data != null) {
-            List<JsonObject> buttons = readButtons(data);
-            buttons.sort(Comparator.comparingInt(b -> getInt(b, "slot", 0)));
             int idx = 0;
             for (Button btn : this.actionButtons) {
-                if (idx >= buttons.size()) break;
+                if (idx >= this.actionLores.size()) break;
                 if (btn.isHoveredOrFocused()) {
-                    List<String> lore = readLore(buttons.get(idx));
+                    List<String> lore = this.actionLores.get(idx);
                     int loreY = this.height - 78;
                     for (String line : lore) {
                         if (loreY > this.height - 40) break;

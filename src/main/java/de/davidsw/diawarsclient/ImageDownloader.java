@@ -322,11 +322,10 @@ public final class ImageDownloader {
         }
         Identifier id = Identifier.fromNamespaceAndPath("diawars-client", "maps/" + mapId);
         DynamicTexture texture = new DynamicTexture(() -> "diawars map " + mapId, image);
+        // Vanilla register() replaces the texture under this id and closes
+        // the previous one itself. Releasing the id afterwards would remove
+        // and close the NEW texture (same identifier) instead.
         minecraft.getTextureManager().register(id, texture);
-        if (old != null) {
-            minecraft.getTextureManager().release(old.id());
-            old.texture().close();
-        }
         TEXTURES.put(mapId, new FullTexture(id, texture, hash));
     }
 

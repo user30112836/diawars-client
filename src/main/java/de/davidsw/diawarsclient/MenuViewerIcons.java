@@ -16,7 +16,8 @@ public final class MenuViewerIcons {
             Identifier.fromNamespaceAndPath("diawars-client", "menu_image_maximize");
     private static final Identifier MINIMIZE =
             Identifier.fromNamespaceAndPath("diawars-client", "menu_image_minimize");
-    private static boolean registered;
+    private static boolean maximizeRegistered;
+    private static boolean minimizeRegistered;
 
     private MenuViewerIcons() {
     }
@@ -32,25 +33,32 @@ public final class MenuViewerIcons {
     }
 
     private static void ensure() {
-        if (registered) return;
         Minecraft client = Minecraft.getInstance();
-        register(client, MAXIMIZE, "menu_image_maximize.png");
-        register(client, MINIMIZE, "menu_image_minimize.png");
-        registered = true;
+        if (client == null) return;
+        // Per-icon success flags: registering unconditionally disabled both
+        // icons for the session after one transient failure.
+        if (!maximizeRegistered) {
+            maximizeRegistered = register(client, MAXIMIZE, "menu_image_maximize.png");
+        }
+        if (!minimizeRegistered) {
+            minimizeRegistered = register(client, MINIMIZE, "menu_image_minimize.png");
+        }
     }
 
-    private static void register(Minecraft client, Identifier id, String file) {
+    private static boolean register(Minecraft client, Identifier id, String file) {
         String path = "/assets/diawars-client/textures/gui/" + file;
         try (InputStream in = MenuViewerIcons.class.getResourceAsStream(path)) {
             if (in == null) {
                 LOGGER.warn("Missing Diawars viewer icon {}", path);
-                return;
+                return false;
             }
             NativeImage image = NativeImage.read(in);
             DynamicTexture texture = new DynamicTexture(() -> "diawars viewer icon " + file, image);
             client.getTextureManager().register(id, texture);
+            return true;
         } catch (Exception e) {
             LOGGER.warn("Could not load Diawars viewer icon {}: {}", path, e.getMessage());
+            return false;
         }
     }
 
@@ -62,6 +70,7 @@ public final class MenuViewerIcons {
             client.getTextureManager().release(MINIMIZE);
         } catch (Exception ignored) {
         }
-        registered = false;
+        maximizeRegistered = false;
+        minimizeRegistered = false;
     }
 }
