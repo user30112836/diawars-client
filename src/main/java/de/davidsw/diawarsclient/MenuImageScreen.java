@@ -28,7 +28,8 @@ public class MenuImageScreen extends MenuBaseScreen {
     private record ImageRow(String file, String label, int mapId, boolean group,
                             String[][] parts, int patternRows, int patternCols,
                             int x, int y, int width, int height,
-                            int nameX, int nameW, int giveX, int viewX, int buttonY) {}
+                            int nameX, int nameW, int giveX, int viewX, int buttonY,
+                            java.util.Map<Integer, String> byNo) {}
 
     private int page = 0;
     private boolean uploadAllowed = true;
@@ -74,7 +75,7 @@ public class MenuImageScreen extends MenuBaseScreen {
             MenuCache.fetch("image", String.valueOf(page));
         }
         JsonObject d = MenuCache.get("image", String.valueOf(page));
-        if (d != null && d != lastData) {
+        if (d != null && !d.equals(lastData)) {
             this.clearWidgets();
             this.clearIcons();
             this.rows.clear();
@@ -190,8 +191,13 @@ public class MenuImageScreen extends MenuBaseScreen {
                     .bounds(viewX, buttonY, btnW, 20).build();
             this.addRenderableWidget(give);
             this.addRenderableWidget(view);
+            java.util.Map<Integer, String> rowByNo = new java.util.HashMap<>();
+            for (int partIdx = 0; partIdx < e.parts().length; partIdx++) {
+                String[] part = e.parts()[partIdx];
+                rowByNo.put(parseInt(part.length > 2 ? part[2] : String.valueOf(partIdx + 1), partIdx + 1), part[0]);
+            }
             rows.add(new ImageRow(e.file(), e.label(), e.mapId(), e.group(), e.parts(), e.patternRows(), e.patternCols(),
-                    x, y, tableW, ROW_HEIGHT, nameX, nameW, giveX, viewX, buttonY));
+                    x, y, tableW, ROW_HEIGHT, nameX, nameW, giveX, viewX, buttonY, rowByNo));
             if (e.group()) {
                 for (String[] part : e.parts()) MenuPreviewCache.request(this.minecraft, part[0]);
             } else {
@@ -285,12 +291,7 @@ public class MenuImageScreen extends MenuBaseScreen {
         }
         int rows = row.patternRows() > 0 ? row.patternRows() : 1;
         int cols = row.patternCols() > 0 ? row.patternCols() : row.parts().length;
-        java.util.Map<Integer, String> byNo = new java.util.HashMap<>();
-        for (int i = 0; i < row.parts().length; i++) {
-            String[] part = row.parts()[i];
-            int no = parseInt(part.length > 2 ? part[2] : String.valueOf(i + 1), i + 1);
-            byNo.put(no, part[0]);
-        }
+        java.util.Map<Integer, String> byNo = row.byNo();
         int cell = Math.max(1, Math.min(size / cols, size / rows));
         int cellW = cell;
         int cellH = cell;

@@ -74,7 +74,7 @@ public class MenuVaultListScreen extends MenuBaseScreen {
             MenuCache.fetch(SECTION, filter());
         }
         JsonObject data = MenuCache.get(SECTION, filter());
-        if (data != null && (lastData == null || !data.toString().equals(lastData.toString()))) {
+        if (data != null && (lastData == null || !data.equals(lastData))) {
             lastData = data;
             reload();
         }

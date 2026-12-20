@@ -82,7 +82,7 @@ public class MenuVaultScreen extends MenuBaseScreen {
             MenuCache.fetch(SECTION, fetchFilter());
         }
         JsonObject data = MenuCache.get(SECTION, fetchFilter());
-        if (data == null || (lastData != null && data.toString().equals(lastData.toString()))) return;
+        if (data == null || (lastData != null && data.equals(lastData))) return;
         lastData = data;
         this.clearWidgets(); this.clearIcons();
         this.lines.clear();

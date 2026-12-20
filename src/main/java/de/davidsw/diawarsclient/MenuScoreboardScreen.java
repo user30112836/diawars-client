@@ -81,7 +81,7 @@ public class MenuScoreboardScreen extends MenuBaseScreen {
             }
         }
         JsonObject d = MenuCache.get("scoreboard", "");
-        if (d != null && d != lastData) {
+        if (d != null && !d.equals(lastData)) {
             lastData = d;
             if (isDefault(d)) {
                 resetArmed = false;

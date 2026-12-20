@@ -198,7 +198,7 @@ public class MenuEventConfigScreen extends MenuBaseScreen {
             pendingFocusSection = null;
         }
         JsonObject d = MenuCache.get("event_config", fetchFilter());
-        if (d == null || (lastData != null && d.toString().equals(lastData.toString()))) return;
+        if (d == null || (lastData != null && d.equals(lastData))) return;
         lastData = d;
         String focus = pendingFocusSection;
         pendingFocusSection = null;

@@ -72,7 +72,7 @@ public class MenuEventsScreen extends MenuBaseScreen {
     @Override public void tick() {
         if (--refetchIn <= 0) { refetchIn = 40; MenuCache.fetch("events", ""); }
         JsonObject d = MenuCache.get("events", "");
-        if (d == null || (lastData != null && d.toString().equals(lastData.toString()))) return;
+        if (d == null || (lastData != null && d.equals(lastData))) return;
         lastData = d;
         this.clearWidgets(); this.clearIcons(); this.detailLines.clear();
         render(d);

@@ -55,7 +55,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
     }
 
     private JsonObject currentData;
-    private String lastDataStr;
+    private JsonObject lastData;
     private int refetchIn = 40;
     private int scrollOffset = 0;
     private int maxScroll = 0;
@@ -101,7 +101,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
         // Compare by value, not identity: fetches arrive every 40 ticks even
         // when nothing changed, and rebuilding then would drop hover/focus
         // (and interrupt a slider drag).
-        if (d != null && !d.toString().equals(lastDataStr)) {
+        if (d != null && !d.equals(lastData)) {
             if (isDefault(d)) {
                 resetArmed = false;
             }
@@ -154,7 +154,7 @@ public class MenuBorderScreen extends MenuBaseScreen {
             return;
         }
         currentData = d;
-        lastDataStr = d.toString();
+        lastData = d;
         if (picker != null) {
             renderPicker(d);
             return;

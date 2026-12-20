@@ -59,7 +59,7 @@ public class MenuVaultSelectScreen extends MenuBaseScreen {
             MenuCache.fetch(SECTION, String.valueOf(page));
         }
         JsonObject data = MenuCache.get(SECTION, String.valueOf(page));
-        if (data != null && (lastData == null || !data.toString().equals(lastData.toString()))) {
+        if (data != null && (lastData == null || !data.equals(lastData))) {
             this.clearWidgets(); this.clearIcons();
             this.rows.clear();
             layout(data);

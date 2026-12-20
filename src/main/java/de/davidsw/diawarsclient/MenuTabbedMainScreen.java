@@ -156,7 +156,7 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         JsonObject data = MenuCache.get(SECTION, "");
         JsonObject settings = MenuCache.get(SETTINGS_SECTION, "");
         JsonObject toggles = MenuCache.get(TOGGLES_SECTION, "");
-        if (data != null && (data != lastData || settings != lastSettings || toggles != lastToggles)) {
+        if (data != null && (!data.equals(lastData) || !java.util.Objects.equals(settings, lastSettings) || !java.util.Objects.equals(toggles, lastToggles))) {
             lastData = data;
             lastSettings = settings;
             lastToggles = toggles;

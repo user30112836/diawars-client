@@ -44,7 +44,7 @@ public class MenuVaultDetailScreen extends MenuBaseScreen {
             MenuCache.fetch("vault_detail", id);
         }
         JsonObject data = MenuCache.get("vault_detail", id);
-        if (data == null || (lastData != null && data.toString().equals(lastData.toString()))) return;
+        if (data == null || (lastData != null && data.equals(lastData))) return;
         lastData = data;
         this.clearWidgets(); this.clearIcons();
         this.lines.clear();

@@ -57,7 +57,7 @@ public class MenuSimpleScreen extends MenuBaseScreen {
             MenuCache.fetch(section, filter);
         }
         JsonObject data = MenuCache.get(section, filter);
-        if (data != null && data != lastData) {
+        if (data != null && !data.equals(lastData)) {
             lastData = data;
             rebuild(data);
         }
