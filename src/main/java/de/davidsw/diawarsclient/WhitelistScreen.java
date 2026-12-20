@@ -89,6 +89,9 @@ public class WhitelistScreen extends Screen {
     private Button resetFilterButton;
     private final Button[] filterButtons = new Button[StatusFilter.values().length];
     private Button requestButton;
+    private boolean initialFocusDone;
+    /** Scroll amount to re-apply after a resize re-init (-1 = none). */
+    private double pendingScrollRestore = -1;
     /** Rows of the last refreshList(); drives the empty state. */
     private int shownCount;
     private int columnX;
@@ -159,6 +162,9 @@ public class WhitelistScreen extends Screen {
         // init() re-runs on window resize: keep the typed texts and the filter.
         String savedSearch = this.searchBox != null ? this.searchBox.getValue() : "";
         String savedRequest = this.requestBox != null ? this.requestBox.getValue() : "";
+        if (this.modList != null) {
+            this.pendingScrollRestore = this.modList.scrollAmountValue();
+        }
         this.clearWidgets();
 
         this.columnWidth = Math.min(COLUMN_MAX_WIDTH, Math.max(40, this.width - 40));
@@ -215,8 +221,13 @@ public class WhitelistScreen extends Screen {
         this.addRenderableWidget(this.headerLabel);
 
         int listBottom = this.height - 74;
-        this.modList = new ModList(this.minecraft, this.width,
-                Math.max(10, listBottom - LIST_TOP), LIST_TOP, w);
+        int listH = Math.max(10, listBottom - LIST_TOP);
+        // Never overlap the request block at the bottom on short screens.
+        int listBottomLimit = this.height - 62;
+        if (listBottomLimit > LIST_TOP) {
+            listH = Math.min(listH, Math.max(10, listBottomLimit - LIST_TOP - 4));
+        }
+        this.modList = new ModList(this.minecraft, this.width, listH, LIST_TOP, w);
         this.addRenderableWidget(this.modList);
 
         // Shown only when the filters leave no rows; see refreshList().
@@ -260,7 +271,10 @@ public class WhitelistScreen extends Screen {
         this.updateClearSearchButton();
         this.refreshList();
         this.updateRequestButton();
-        this.setInitialFocus(this.searchBox);
+        if (!this.initialFocusDone) {
+            this.initialFocusDone = true;
+            this.setInitialFocus(this.searchBox);
+        }
     }
 
     /** Applies search text + status filter to the list and refreshes the count line. */
@@ -283,11 +297,18 @@ public class WhitelistScreen extends Screen {
             }
             entries.add(new ModList.Entry(this.font, mod, installed));
         }
+        double savedScroll = this.pendingScrollRestore;
         this.modList.replaceEntries(entries);
         this.shownCount = entries.size();
-        // Filtering changes the row count: jump back to the top so the old
-        // scroll offset cannot leave the shorter list looking empty.
-        this.modList.setScrollAmount(0.0);
+        if (savedScroll >= 0) {
+            // Resize re-init: restore the scroll position the old list had.
+            this.pendingScrollRestore = -1;
+            this.modList.setScrollAmount(savedScroll);
+        } else {
+            // Filtering changes the row count: jump back to the top so the old
+            // scroll offset cannot leave the shorter list looking empty.
+            this.modList.setScrollAmount(0.0);
+        }
         if (this.headerLabel != null) {
             this.headerLabel.setMessage(Component.literal(cut(this.countText(query), this.columnWidth)));
         }
@@ -454,6 +475,10 @@ public class WhitelistScreen extends Screen {
         ModList(Minecraft minecraft, int width, int height, int y, int rowWidth) {
             super(minecraft, width, height, y, LIST_ITEM_HEIGHT);
             this.rowWidth = rowWidth;
+        }
+
+        double scrollAmountValue() {
+            return this.scrollAmount();
         }
 
         /** The list widget spans the screen; the rows use the centred column. */

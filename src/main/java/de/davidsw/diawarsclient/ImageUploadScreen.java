@@ -194,8 +194,9 @@ public class ImageUploadScreen extends Screen {
         y += 24;
         this.addRenderableWidget(new StringWidget(margin, y + 4, 50, 12,
                 Component.literal("Name:"), this.font));
-        int resetW = 72;
-        int nameFieldW = Math.max(60, this.width - margin * 2 - 54 - resetW - 8);
+        int[] nameFit = UiFit.fit(new int[]{160, 72}, 8, Math.max(60, this.width - margin * 2 - 54), 50, 4);
+        int resetW = nameFit[1];
+        int nameFieldW = nameFit[0];
         this.nameField = new EditBox(this.font, margin + 54, y, nameFieldW, FIELD_HEIGHT,
                 Component.literal("Name"));
         this.nameField.setMaxLength(32);
@@ -210,7 +211,7 @@ public class ImageUploadScreen extends Screen {
         this.addRenderableWidget(this.nameField);
         this.resetNameButton = Button.builder(Component.literal("Dateiname"),
                 button -> this.resetNameFromFile())
-                .bounds(margin + 54 + nameFieldW + 8, y, resetW, FIELD_HEIGHT).build();
+                .bounds(margin + 54 + nameFieldW + nameFit[nameFit.length - 1], y, resetW, FIELD_HEIGHT).build();
         this.resetNameButton.setTooltip(Tooltip.create(
                 Component.literal("Name aus Dateiname übernehmen")));
         this.addRenderableWidget(this.resetNameButton);

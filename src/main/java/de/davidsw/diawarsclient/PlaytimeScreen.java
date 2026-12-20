@@ -141,9 +141,28 @@ public class PlaytimeScreen extends Screen {
                 currentWorld, currentCategory, currentMode, lastStartedAt, lastDurationMs);
     }
 
+    private long lastRebuildAt;
+
     public boolean update(String json) {
         PlaytimeScreen parsed = parseOrNull(json);
         if (parsed == null) return false;
+        // The dialog polls every second; most answers only advance the live
+        // durations. Rebuilding then would drop focus/scroll every second —
+        // apply the numbers and rebuild at most every 5s or on structure change.
+        boolean structural = !parsed.sessions.equals(this.sessions)
+                || !parsed.worlds.equals(this.worlds)
+                || !parsed.categories.equals(this.categories)
+                || !parsed.modes.equals(this.modes)
+                || !java.util.Objects.equals(parsed.currentWorld, this.currentWorld)
+                || !java.util.Objects.equals(parsed.currentCategory, this.currentCategory)
+                || !java.util.Objects.equals(parsed.currentMode, this.currentMode);
+        long nowMs = System.currentTimeMillis();
+        if (!structural && nowMs - this.lastRebuildAt < 5000 && this.lastRebuildAt > 0) {
+            applyData(parsed.playerName, parsed.totalMs, parsed.categories, parsed.modes, parsed.worlds, parsed.sessions,
+                    parsed.currentMs, parsed.longestMs, parsed.currentWorld, parsed.currentCategory, parsed.currentMode,
+                    parsed.lastStartedAt, parsed.lastDurationMs);
+            return true;
+        }
         long selectedStartedAt = this.selectedSession != null ? this.selectedSession.startedAt() : Long.MIN_VALUE;
         applyData(parsed.playerName, parsed.totalMs, parsed.categories, parsed.modes, parsed.worlds, parsed.sessions,
                 parsed.currentMs, parsed.longestMs, parsed.currentWorld, parsed.currentCategory, parsed.currentMode,
@@ -161,7 +180,19 @@ public class PlaytimeScreen extends Screen {
             }
         }
         if (this.minecraft != null) {
+            // Remember the focused button by label so a rebuild (resize or
+            // structural refresh) does not silently drop keyboard focus.
+            Component focusedLabel = this.getFocused() instanceof Button b ? b.getMessage() : null;
             this.init();
+            this.lastRebuildAt = System.currentTimeMillis();
+            if (focusedLabel != null) {
+                for (Object child : this.children()) {
+                    if (child instanceof Button btn && btn.getMessage().equals(focusedLabel)) {
+                        this.setFocused(btn);
+                        break;
+                    }
+                }
+            }
         }
         return true;
     }
@@ -193,10 +224,11 @@ public class PlaytimeScreen extends Screen {
     protected void init() {
         this.clearWidgets();
         int tabY = 30;
-        int[] widths = new int[]{90, 90, 90};
         String[] labels = new String[]{"Übersicht", "Welten", "Sitzungen"};
         View[] views = new View[]{View.OVERVIEW, View.WORLDS, View.SESSIONS};
-        int totalW = widths[0] + widths[1] + widths[2] + 8;
+        int[] widths = UiFit.fit(new int[]{90, 90, 90}, 4, Math.max(40, this.width - 40), 60, 4);
+        int tabGap = widths[widths.length - 1];
+        int totalW = widths[0] + widths[1] + widths[2] + tabGap * 2;
         int x = (this.width - totalW) / 2;
         List<Button> tabs = new ArrayList<>();
         for (int i = 0; i < labels.length; i++) {
@@ -210,7 +242,7 @@ public class PlaytimeScreen extends Screen {
             b.active = !(this.view == target || (this.view == View.SESSION_DETAIL && target == View.SESSIONS));
             this.addRenderableWidget(b);
             tabs.add(b);
-            x += widths[i] + 4;
+            x += widths[i] + tabGap;
         }
         this.tabButtons = tabs;
 

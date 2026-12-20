@@ -44,11 +44,9 @@ public abstract class MenuBaseScreen extends Screen {
 
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        boolean result = super.mouseClicked(event, doubleClick);
-        if (this.getFocused() instanceof Button) {
-            this.setFocused(null);
-        }
-        return result;
+        // Keep keyboard focus on the clicked button: clearing it defeats
+        // Space/Enter activation and the focus ring after any click.
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override

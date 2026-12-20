@@ -175,15 +175,18 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
 
         if (!this.maximized) {
             int renameY = this.height - (this.parts.length > 1 ? 66 : 60);
-            int renameW = Math.min(180, this.width - 200);
-            int renameX = center - (renameW + 8 + 90) / 2;
+            int[] renameFit = UiFit.fit(new int[]{180, 90}, 8, Math.max(60, this.width - 40), 60, 4);
+            int renameW = renameFit[0];
+            int renameBtnW = renameFit[1];
+            int renameGap = renameFit[renameFit.length - 1];
+            int renameX = Math.max(0, center - (renameW + renameGap + renameBtnW) / 2);
             this.renameBox = new EditBox(this.font, renameX, renameY, renameW, 20, Component.literal(""));
             this.renameBox.setMaxLength(32);
             this.renameBox.setValue(this.renameValue == null ? this.label : this.renameValue);
             this.renameBox.setResponder(v -> this.renameValue = v);
             this.addRenderableWidget(this.renameBox);
             this.addRenderableWidget(Button.builder(Component.literal("Umbenennen"), b -> rename())
-                    .bounds(renameX + renameW + 8, renameY, 90, 20).build());
+                    .bounds(renameX + renameW + renameGap, renameY, renameBtnW, 20).build());
 
             // Compute the selection at press time: capturing it here at
             // init() would send the initial full selection no matter how
@@ -303,7 +306,12 @@ public class MenuImageViewerScreen extends MenuBaseScreen {
         int maxW = this.maximized ? Math.max(1, this.width)
                 : this.parts.length > 1 ? this.splitPreviewZoneW(splitCols)
                 : Math.max(64, this.width - 40);
-        int maxH = this.maximized ? Math.max(1, this.height) : Math.max(48, areaBottom - areaTop);
+        if (!this.maximized) {
+            // Shrink the preview instead of overlapping the controls below
+            // it on short screens.
+            areaBottom = Math.max(areaTop + 24, Math.min(areaBottom, this.height - 108));
+        }
+        int maxH = this.maximized ? Math.max(1, this.height) : Math.max(24, areaBottom - areaTop);
 
         if (this.parts.length > 1) {
             renderPattern(e, areaTop, maxW, maxH);
