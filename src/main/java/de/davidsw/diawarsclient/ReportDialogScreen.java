@@ -124,7 +124,7 @@ public class ReportDialogScreen extends Screen {
 
         this.handImageBox = Checkbox.builder(Component.literal("Bild-Karte aus der Hand anhängen"), this.font)
                 .pos(margin, 128)
-                .selected(savedHand || this.handImageAvailable)
+                .selected(this.handImageBox != null ? savedHand : this.handImageAvailable)
                 .build();
         // Without a map in hand there is nothing to append.
         this.handImageBox.active = this.handImageAvailable;
