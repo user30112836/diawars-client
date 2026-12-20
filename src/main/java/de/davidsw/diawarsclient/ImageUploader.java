@@ -526,13 +526,7 @@ public final class ImageUploader {
 
     /** Fits, encodes and chunks an image; {@code report}/{@code bug} tag screenshot uploads. */
     private static PreparedUpload encode(BufferedImage image, String name, String report, String bug) throws IOException {
-        BufferedImage fitted = fitForUpload(image);
-
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        if (!ImageIO.write(fitted, "png", out)) {
-            throw new IOException("Kodieren fehlgeschlagen.");
-        }
-        byte[] png = out.toByteArray();
+        byte[] png = fitAndEncode(image);
         String base64 = Base64.getEncoder().encodeToString(png);
 
         List<String> chunks = new ArrayList<>();
@@ -597,7 +591,7 @@ public final class ImageUploader {
      * Handles one {@code diawars:image_accept} document (client thread only):
      * queues the chunks on accept, records the error otherwise.
      */
-    public static void handleAccept(String json) {
+    public static synchronized void handleAccept(String json) {
         PreparedUpload pending = pendingUpload;
         if (pending == null) {
             return;
@@ -628,7 +622,7 @@ public final class ImageUploader {
     }
 
     /** Fails a long-unanswered offer; call once per client tick. */
-    public static void tickOffer() {
+    public static synchronized void tickOffer() {
         if (waitingForAccept && System.currentTimeMillis() - offerSentAt > OFFER_TIMEOUT_MILLIS) {
             PreparedUpload pending = pendingUpload;
             pendingUpload = null;
@@ -1163,22 +1157,6 @@ public final class ImageUploader {
         return name + suffix;
     }
 
-    /** Shrinks the image until it fits the server upload cap (never below 128px). */
-    private static BufferedImage fitForUpload(BufferedImage image) throws IOException {
-        BufferedImage current = image;
-        int largest = Math.max(current.getWidth(), current.getHeight());
-        if (largest > MAX_DIMENSION) {
-            current = scale(current, MAX_DIMENSION / (double) largest);
-        }
-        while (pngSize(current) > MAX_UPLOAD_BYTES) {
-            if (Math.min(current.getWidth(), current.getHeight()) <= MAP_SIZE) {
-                throw new IOException("Bild zu groß (max. 64 MB).");
-            }
-            current = scale(current, 0.75);
-        }
-        return current;
-    }
-
     private static BufferedImage scale(BufferedImage image, double factor) {
         int width = Math.max(1, (int) Math.round(image.getWidth() * factor));
         int height = Math.max(1, (int) Math.round(image.getHeight() * factor));
@@ -1194,12 +1172,32 @@ public final class ImageUploader {
         return out;
     }
 
-    private static long pngSize(BufferedImage image) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        if (!ImageIO.write(image, "png", out)) {
-            throw new IOException("Kodieren fehlgeschlagen.");
+    /**
+     * Shrinks the image until its PNG encoding fits the server upload cap
+     * (never below 128px) and returns that final encoding — measuring via
+     * full encodes and then encoding again at the end (the old flow) cost
+     * one extra complete PNG encode per upload.
+     */
+    private static byte[] fitAndEncode(BufferedImage image) throws IOException {
+        BufferedImage current = image;
+        int largest = Math.max(current.getWidth(), current.getHeight());
+        if (largest > MAX_DIMENSION) {
+            current = scale(current, MAX_DIMENSION / (double) largest);
         }
-        return out.size();
+        while (true) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (!ImageIO.write(current, "png", out)) {
+                throw new IOException("Kodieren fehlgeschlagen.");
+            }
+            byte[] png = out.toByteArray();
+            if (png.length <= MAX_UPLOAD_BYTES) {
+                return png;
+            }
+            if (Math.min(current.getWidth(), current.getHeight()) <= MAP_SIZE) {
+                throw new IOException("Bild zu groß (max. 64 MB).");
+            }
+            current = scale(current, 0.75);
+        }
     }
 
     /**

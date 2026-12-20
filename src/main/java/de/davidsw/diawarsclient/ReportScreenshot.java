@@ -77,7 +77,7 @@ public final class ReportScreenshot {
         // finished; file write and upload then run off-thread so the frame
         // never stalls.
         net.minecraft.client.Screenshot.takeScreenshot(minecraft.gameRenderer.mainRenderTarget(), image ->
-                CompletableFuture.runAsync(() -> {
+                ImageUploader.runBackground(() -> {
                     try {
                         folder.mkdirs();
                         image.writeToFile(temp);
@@ -95,6 +95,25 @@ public final class ReportScreenshot {
     private static void upload(Minecraft minecraft, File temp, String fileName, String report, String bug) {
         try {
             ImageUploader.PreparedUpload upload = ImageUploader.prepareShot(temp, fileName, report, bug);
+            // The offer send itself hops back to the client thread
+            // (requestUpload is documented client-thread work).
+            minecraft.execute(() -> submitPrepared(minecraft, upload));
+            return;
+        } catch (Exception e) {
+            LOGGER.warn("Report screenshot upload failed.", e);
+            showError(minecraft, "Der Screenshot-Upload ist fehlgeschlagen!");
+        } finally {
+            // The chunk data is in memory after prepareShot; the temp file
+            // is done regardless of the upload outcome.
+            try {
+                java.nio.file.Files.deleteIfExists(temp.toPath());
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static void submitPrepared(Minecraft minecraft, ImageUploader.PreparedUpload upload) {
+        try {
             if (ImageUploader.requestUpload(upload)) {
                 // From here on the server provides the feedback in chat
                 // (reject reasons or the attachment confirmation).
@@ -106,9 +125,7 @@ public final class ReportScreenshot {
             LOGGER.warn("Report screenshot upload failed.", e);
             showError(minecraft, "Der Screenshot-Upload ist fehlgeschlagen!");
         } finally {
-            // The chunk data is in memory after prepareShot; the temp file
-            // is done regardless of the upload outcome.
-            temp.delete();
+            // (The temp file was already deleted by upload().)
         }
     }
 
