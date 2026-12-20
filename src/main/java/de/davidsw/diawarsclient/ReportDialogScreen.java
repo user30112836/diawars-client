@@ -96,9 +96,9 @@ public class ReportDialogScreen extends Screen {
         boolean savedShot = this.screenshotBox == null || this.screenshotBox.selected();
         boolean savedHand = this.handImageBox != null && this.handImageBox.selected();
 
-        this.addRenderableWidget(new StringWidget(margin, 32, this.width - margin * 2, 10,
+        this.addRenderableWidget(new StringWidget(margin, scaledY(32), this.width - margin * 2, 10,
                 Component.literal("Spieler melden (optional)"), this.font));
-        this.playerBox = new EditBox(this.font, margin, 44, this.width - margin * 2, FIELD_HEIGHT,
+        this.playerBox = new EditBox(this.font, margin, scaledY(44), this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.playerBox.setMaxLength(MAX_PLAYER_LENGTH);
         this.playerBox.setValue(savedPlayer);
@@ -106,9 +106,9 @@ public class ReportDialogScreen extends Screen {
         this.playerBox.setResponder(value -> this.updateSendButton());
         this.addRenderableWidget(this.playerBox);
 
-        this.addRenderableWidget(new StringWidget(margin, 70, this.width - margin * 2, 10,
+        this.addRenderableWidget(new StringWidget(margin, scaledY(70), this.width - margin * 2, 10,
                 Component.literal("Grund (optional)"), this.font));
-        this.reasonBox = new EditBox(this.font, margin, 82, this.width - margin * 2, FIELD_HEIGHT,
+        this.reasonBox = new EditBox(this.font, margin, scaledY(82), this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.reasonBox.setMaxLength(this.reasonMax);
         this.reasonBox.setValue(savedReason);
@@ -117,13 +117,13 @@ public class ReportDialogScreen extends Screen {
         this.addRenderableWidget(this.reasonBox);
 
         this.screenshotBox = Checkbox.builder(Component.literal("Screenshot anhängen"), this.font)
-                .pos(margin, 108)
+                .pos(margin, scaledY(108))
                 .selected(savedShot)
                 .build();
         this.addRenderableWidget(this.screenshotBox);
 
         this.handImageBox = Checkbox.builder(Component.literal("Bild-Karte aus der Hand anhängen"), this.font)
-                .pos(margin, 128)
+                .pos(margin, scaledY(128))
                 .selected(this.handImageBox != null ? savedHand : this.handImageAvailable)
                 .build();
         // Without a map in hand there is nothing to append.
@@ -190,12 +190,25 @@ public class ReportDialogScreen extends Screen {
         this.onClose();
     }
 
+    /** Compresses the fixed dialog layout on short screens (send row stays at the bottom). */
+    private int scaledY(int baseY) {
+        double available = Math.max(20, this.height - 30 - 32);
+        double scale = Math.min(1.0, Math.max(0.5, available / 116.0));
+        return 32 + (int) ((baseY - 32) * scale);
+    }
+
     @Override
-    public boolean keyPressed(KeyEvent event) {
+        public boolean keyPressed(KeyEvent event) {
         if (event.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER
                 || event.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
-            this.onSubmit();
-            return true;
+            if (this.getFocused() instanceof Checkbox) {
+                return super.keyPressed(event);
+            }
+            if (this.sendButton != null && this.sendButton.active) {
+                this.onSubmit();
+                return true;
+            }
+            return super.keyPressed(event);
         }
         return super.keyPressed(event);
     }

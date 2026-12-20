@@ -105,10 +105,10 @@ public class TextInputScreen extends Screen {
         String savedValue = this.input != null ? this.input.getValue() : "";
 
         if (!this.label.isEmpty()) {
-            this.addRenderableWidget(new StringWidget(margin, 40, this.width - margin * 2, 10,
+            this.addRenderableWidget(new StringWidget(margin, scaledY(40), this.width - margin * 2, 10,
                     Component.literal(this.label), this.font));
         }
-        this.input = new EditBox(this.font, margin, 56, this.width - margin * 2, FIELD_HEIGHT,
+        this.input = new EditBox(this.font, margin, scaledY(56), this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.input.setMaxLength(this.maxLength);
         this.input.setValue(savedValue);
@@ -171,11 +171,21 @@ public class TextInputScreen extends Screen {
         this.onClose();
     }
 
+    /** Compresses the fixed dialog layout on short screens (send row stays at the bottom). */
+    private int scaledY(int baseY) {
+        double available = Math.max(20, this.height - 30 - 40);
+        double scale = Math.min(1.0, Math.max(0.5, available / 36.0));
+        return 40 + (int) ((baseY - 40) * scale);
+    }
+
     @Override
-    public boolean keyPressed(KeyEvent event) {
+        public boolean keyPressed(KeyEvent event) {
         if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
-            this.onSubmit();
-            return true;
+            if (this.sendButton != null && this.sendButton.active) {
+                this.onSubmit();
+                return true;
+            }
+            return super.keyPressed(event);
         }
         return super.keyPressed(event);
     }

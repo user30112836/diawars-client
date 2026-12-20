@@ -87,9 +87,9 @@ public class BugDialogScreen extends Screen {
         String savedDescription = this.descriptionBox != null ? this.descriptionBox.getValue() : "";
         boolean savedShot = this.screenshotBox == null || this.screenshotBox.selected();
 
-        this.addRenderableWidget(new StringWidget(margin, 40, this.width - margin * 2, 10,
+        this.addRenderableWidget(new StringWidget(margin, scaledY(40), this.width - margin * 2, 10,
                 Component.literal("Beschreibe den Fehler"), this.font));
-        this.descriptionBox = new EditBox(this.font, margin, 56, this.width - margin * 2, FIELD_HEIGHT,
+        this.descriptionBox = new EditBox(this.font, margin, scaledY(56), this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.descriptionBox.setMaxLength(this.descriptionMax);
         this.descriptionBox.setValue(savedDescription);
@@ -98,7 +98,7 @@ public class BugDialogScreen extends Screen {
         this.addRenderableWidget(this.descriptionBox);
 
         this.screenshotBox = Checkbox.builder(Component.literal("Screenshot anhängen"), this.font)
-                .pos(margin, 82)
+                .pos(margin, scaledY(82))
                 .selected(savedShot)
                 .build();
         this.addRenderableWidget(this.screenshotBox);
@@ -148,11 +148,26 @@ public class BugDialogScreen extends Screen {
         this.onClose();
     }
 
+    /** Compresses the fixed dialog layout on short screens (send row stays at the bottom). */
+    private int scaledY(int baseY) {
+        double available = Math.max(20, this.height - 30 - 40);
+        double scale = Math.min(1.0, Math.max(0.5, available / 62.0));
+        return 40 + (int) ((baseY - 40) * scale);
+    }
+
     @Override
-    public boolean keyPressed(KeyEvent event) {
+        public boolean keyPressed(KeyEvent event) {
         if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
-            this.onSubmit();
-            return true;
+            // Enter on a focused checkbox toggles it; Enter submits only via
+            // the (enabled) send button path.
+            if (this.getFocused() instanceof Checkbox) {
+                return super.keyPressed(event);
+            }
+            if (this.sendButton != null && this.sendButton.active) {
+                this.onSubmit();
+                return true;
+            }
+            return super.keyPressed(event);
         }
         return super.keyPressed(event);
     }
