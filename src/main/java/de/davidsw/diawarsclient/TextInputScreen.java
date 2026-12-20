@@ -102,6 +102,7 @@ public class TextInputScreen extends Screen {
     @Override
     protected void init() {
         int margin = 20;
+        String savedValue = this.input != null ? this.input.getValue() : "";
 
         if (!this.label.isEmpty()) {
             this.addRenderableWidget(new StringWidget(margin, 40, this.width - margin * 2, 10,
@@ -110,6 +111,7 @@ public class TextInputScreen extends Screen {
         this.input = new EditBox(this.font, margin, 56, this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.input.setMaxLength(this.maxLength);
+        this.input.setValue(savedValue);
         if (!this.hint.isEmpty()) {
             this.input.setHint(Component.literal(this.hint));
         }

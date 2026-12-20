@@ -199,9 +199,17 @@ public class DiawarsClient implements ClientModInitializer {
 				},
 				() -> {
 					// First confirmed probe per connection: announce the client.
+					// False while not fully in-world: ServerHandshake retries
+					// in tick() instead of dropping the announcement.
 					Minecraft minecraft = Minecraft.getInstance();
-					if (minecraft.getConnection() != null && minecraft.player != null) {
+					if (minecraft.getConnection() == null || minecraft.player == null) {
+						return false;
+					}
+					try {
 						ClientPlayNetworking.send(new ClientInfoPayload(ClientInfoCollector.collectAsJson()));
+						return true;
+					} catch (Exception e) {
+						return false;
 					}
 				});
 		ImageDownloader.init(json -> ServerHandshake.isActive()
@@ -275,6 +283,14 @@ public class DiawarsClient implements ClientModInitializer {
 			MenuPreviewCache.clear(client);
 			MenuViewerIcons.clear();
 			pendingMenuOpenJson = null;
+			// Nothing queued for the old server may fire on the next one.
+			pendingScreenshotJson = null;
+			pendingTextInputJson = null;
+			pendingReportDialogJson = null;
+			pendingBugDialogJson = null;
+			pendingWhitelistDialogJson = null;
+			pendingPlaytimeDialogJson = null;
+			pendingOpenUploadScreen = false;
 		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -291,7 +307,7 @@ public class DiawarsClient implements ClientModInitializer {
 			if (pendingTextInput != null) {
 				pendingTextInputJson = null;
 				TextInputScreen textInputScreen = TextInputScreen.parseOrNull(pendingTextInput);
-				if (textInputScreen != null) {
+				if (textInputScreen != null && client.player != null) {
 					if (client.gui.screen() instanceof MenuBaseScreen menu) textInputScreen.setParent(menu);
 					client.gui.setScreen(textInputScreen);
 				}
@@ -300,7 +316,7 @@ public class DiawarsClient implements ClientModInitializer {
 			if (pendingReportDialog != null) {
 				pendingReportDialogJson = null;
 				ReportDialogScreen reportDialogScreen = ReportDialogScreen.parseOrNull(pendingReportDialog);
-				if (reportDialogScreen != null) {
+				if (reportDialogScreen != null && client.player != null) {
 					if (client.gui.screen() instanceof MenuBaseScreen menu) reportDialogScreen.setParent(menu);
 					client.gui.setScreen(reportDialogScreen);
 				}
@@ -309,7 +325,7 @@ public class DiawarsClient implements ClientModInitializer {
 			if (pendingBugDialog != null) {
 				pendingBugDialogJson = null;
 				BugDialogScreen bugDialogScreen = BugDialogScreen.parseOrNull(pendingBugDialog);
-				if (bugDialogScreen != null) {
+				if (bugDialogScreen != null && client.player != null) {
 					if (client.gui.screen() instanceof MenuBaseScreen menu) bugDialogScreen.setParent(menu);
 					client.gui.setScreen(bugDialogScreen);
 				}
@@ -318,7 +334,7 @@ public class DiawarsClient implements ClientModInitializer {
 			if (pendingWhitelistDialog != null) {
 				pendingWhitelistDialogJson = null;
 				WhitelistScreen whitelistScreen = WhitelistScreen.parseOrNull(pendingWhitelistDialog);
-				if (whitelistScreen != null) {
+				if (whitelistScreen != null && client.player != null) {
 					if (client.gui.screen() instanceof MenuBaseScreen menu) whitelistScreen.setParent(menu);
 					client.gui.setScreen(whitelistScreen);
 				}
@@ -330,7 +346,7 @@ public class DiawarsClient implements ClientModInitializer {
 					playtimeScreen.update(pendingPlaytimeDialog);
 				} else {
 					PlaytimeScreen playtimeScreen = PlaytimeScreen.parseOrNull(pendingPlaytimeDialog);
-					if (playtimeScreen != null) {
+					if (playtimeScreen != null && client.player != null) {
 						if (client.gui.screen() instanceof MenuBaseScreen menu) playtimeScreen.setParent(menu);
 						client.gui.setScreen(playtimeScreen);
 					}

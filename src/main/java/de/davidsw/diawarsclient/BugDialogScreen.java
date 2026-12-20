@@ -83,19 +83,23 @@ public class BugDialogScreen extends Screen {
     @Override
     protected void init() {
         int margin = 20;
+        // init() re-runs on resize: keep typed text / checkbox state.
+        String savedDescription = this.descriptionBox != null ? this.descriptionBox.getValue() : "";
+        boolean savedShot = this.screenshotBox == null || this.screenshotBox.selected();
 
         this.addRenderableWidget(new StringWidget(margin, 40, this.width - margin * 2, 10,
                 Component.literal("Beschreibe den Fehler"), this.font));
         this.descriptionBox = new EditBox(this.font, margin, 56, this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.descriptionBox.setMaxLength(this.descriptionMax);
+        this.descriptionBox.setValue(savedDescription);
         this.descriptionBox.setHint(Component.literal("Was funktioniert nicht?"));
         this.descriptionBox.setResponder(value -> this.updateSendButton());
         this.addRenderableWidget(this.descriptionBox);
 
         this.screenshotBox = Checkbox.builder(Component.literal("Screenshot anhängen"), this.font)
                 .pos(margin, 82)
-                .selected(true)
+                .selected(savedShot)
                 .build();
         this.addRenderableWidget(this.screenshotBox);
 

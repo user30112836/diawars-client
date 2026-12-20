@@ -90,12 +90,18 @@ public class ReportDialogScreen extends Screen {
     @Override
     protected void init() {
         int margin = 20;
+        // init() re-runs on resize: keep typed text / checkbox states.
+        String savedPlayer = this.playerBox != null ? this.playerBox.getValue() : "";
+        String savedReason = this.reasonBox != null ? this.reasonBox.getValue() : "";
+        boolean savedShot = this.screenshotBox == null || this.screenshotBox.selected();
+        boolean savedHand = this.handImageBox != null && this.handImageBox.selected();
 
         this.addRenderableWidget(new StringWidget(margin, 32, this.width - margin * 2, 10,
                 Component.literal("Spieler melden (optional)"), this.font));
         this.playerBox = new EditBox(this.font, margin, 44, this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.playerBox.setMaxLength(MAX_PLAYER_LENGTH);
+        this.playerBox.setValue(savedPlayer);
         this.playerBox.setHint(Component.literal("Online-Spielername"));
         this.playerBox.setResponder(value -> this.updateSendButton());
         this.addRenderableWidget(this.playerBox);
@@ -105,19 +111,20 @@ public class ReportDialogScreen extends Screen {
         this.reasonBox = new EditBox(this.font, margin, 82, this.width - margin * 2, FIELD_HEIGHT,
                 Component.literal(""));
         this.reasonBox.setMaxLength(this.reasonMax);
+        this.reasonBox.setValue(savedReason);
         this.reasonBox.setHint(Component.literal("Warum meldest du das?"));
         this.reasonBox.setResponder(value -> this.updateSendButton());
         this.addRenderableWidget(this.reasonBox);
 
         this.screenshotBox = Checkbox.builder(Component.literal("Screenshot anhängen"), this.font)
                 .pos(margin, 108)
-                .selected(true)
+                .selected(savedShot)
                 .build();
         this.addRenderableWidget(this.screenshotBox);
 
         this.handImageBox = Checkbox.builder(Component.literal("Bild-Karte aus der Hand anhängen"), this.font)
                 .pos(margin, 128)
-                .selected(this.handImageAvailable)
+                .selected(savedHand || this.handImageAvailable)
                 .build();
         // Without a map in hand there is nothing to append.
         this.handImageBox.active = this.handImageAvailable;

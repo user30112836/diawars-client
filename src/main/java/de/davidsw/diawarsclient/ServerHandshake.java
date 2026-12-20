@@ -53,13 +53,18 @@ public final class ServerHandshake {
 
     /** Called on the first confirmed probe per connection (client_info send). */
     public interface ConfirmedCallback {
-        void run();
+        /** Returns whether the announcement was actually sent. */
+        boolean run();
     }
+
+    /** Interval between probe retries while waiting for the ack. */
+    private static final long PROBE_RETRY_MILLIS = 1_000;
 
     private static volatile State state = State.IDLE;
     private static volatile long deadline;
     private static volatile ResourceKey<Level> lastDimension;
     private static volatile boolean confirmedOnce;
+    private static volatile long lastProbeAt;
     private static ProbeSender probeSender;
     private static ConfirmedCallback confirmedCallback;
 
@@ -82,6 +87,7 @@ public final class ServerHandshake {
         deadline = System.currentTimeMillis() + GRACE_MILLIS;
         lastDimension = null;
         confirmedOnce = false;
+        lastProbeAt = 0;
     }
 
     /** The plugin's ack arrived: enable everything and notify once. */
@@ -93,10 +99,11 @@ public final class ServerHandshake {
         state = State.ACTIVE;
         deadline = 0;
         if (!confirmedOnce) {
-            confirmedOnce = true;
+            // Only mark confirmed once the announcement really went out; a
+            // callback that bounced off a null player/connection retries in tick().
             ConfirmedCallback callback = confirmedCallback;
-            if (callback != null) {
-                callback.run();
+            if (callback == null || callback.run()) {
+                confirmedOnce = true;
             }
         }
     }
@@ -107,6 +114,7 @@ public final class ServerHandshake {
         deadline = 0;
         lastDimension = null;
         confirmedOnce = false;
+        lastProbeAt = 0;
     }
 
     /**
@@ -138,7 +146,25 @@ public final class ServerHandshake {
             // Todo's retry rule: leaving for another world/server probes again.
             requestProbe();
         }
+        long now = System.currentTimeMillis();
         State waiting = state;
+        if ((waiting == State.WAITING_NEW || waiting == State.WAITING_ACTIVE)
+                && now - lastProbeAt >= PROBE_RETRY_MILLIS) {
+            // Retry probes until the grace deadline: one transient send
+            // failure must not disable the mod for the whole connection.
+            // Retries never extend the deadline.
+            ProbeSender sender = probeSender;
+            if (sender != null && sender.send()) {
+                lastProbeAt = now;
+            }
+        }
+        if (state == State.ACTIVE && !confirmedOnce) {
+            ConfirmedCallback callback = confirmedCallback;
+            if (callback == null || callback.run()) {
+                confirmedOnce = true;
+            }
+        }
+        waiting = state;
         if ((waiting == State.WAITING_NEW || waiting == State.WAITING_ACTIVE)
                 && System.currentTimeMillis() > deadline) {
             disable(minecraft);
@@ -159,6 +185,9 @@ public final class ServerHandshake {
     private static void requestProbe() {
         ProbeSender sender = probeSender;
         boolean sent = sender != null && sender.send();
+        if (sent) {
+            lastProbeAt = System.currentTimeMillis();
+        }
         state = state == State.ACTIVE && sent ? State.WAITING_ACTIVE : State.WAITING_NEW;
         deadline = System.currentTimeMillis() + GRACE_MILLIS;
     }
