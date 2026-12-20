@@ -18,7 +18,16 @@ import java.util.function.Supplier;
  * skin is ready, so a row can always draw something.
  */
 public final class PlayerHeadCache {
-    private static final Map<String, Supplier<PlayerSkin>> LOOKUPS = new HashMap<>();
+    /** Hard cap on cached skin lookups (LRU eviction by access order). */
+    private static final int MAX_LOOKUPS = 512;
+    private static final Map<String, Supplier<PlayerSkin>> LOOKUPS = new java.util.LinkedHashMap<>(64, 0.75f, true);
+
+    /** Drops every cached lookup (called on disconnect). */
+    public static void clear() {
+        synchronized (LOOKUPS) {
+            LOOKUPS.clear();
+        }
+    }
 
     private PlayerHeadCache() {
     }
@@ -34,6 +43,10 @@ public final class PlayerHeadCache {
             GameProfile profile = new GameProfile(parseId(id, name), name);
             Supplier<PlayerSkin> lookup = Minecraft.getInstance().getSkinManager().createLookup(profile, false);
             LOOKUPS.put(key, lookup);
+            while (LOOKUPS.size() > MAX_LOOKUPS) {
+                String eldest = LOOKUPS.keySet().iterator().next();
+                LOOKUPS.remove(eldest);
+            }
             return lookup;
         }
     }

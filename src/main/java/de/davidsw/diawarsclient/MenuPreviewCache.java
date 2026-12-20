@@ -31,7 +31,9 @@ public final class MenuPreviewCache {
     private record Entry(State state, String hash, Identifier texture, DynamicTexture dynamic, long errorAt) {}
     private record Assembly(String hash, String[] parts, int received) {}
 
-    private static final Map<String, Entry> ENTRIES = new HashMap<>();
+    /** Hard cap on live preview textures per connection (LRU eviction). */
+    private static final int MAX_ENTRIES = 256;
+    private static final Map<String, Entry> ENTRIES = new java.util.LinkedHashMap<>(64, 0.75f, true);
     private static final Map<String, Assembly> ASSEMBLIES = new HashMap<>();
     private static final Set<String> PENDING = new HashSet<>();
     private static int nextId = 0;
@@ -172,6 +174,23 @@ public final class MenuPreviewCache {
                 old.dynamic().close();
             }
             ENTRIES.put(file, new Entry(State.READY, hash, textureId, texture, 0L));
+            // Evict least-recently-used READY entries past the cap so a long
+            // gallery session cannot grow GPU memory without bound.
+            while (ENTRIES.size() > MAX_ENTRIES) {
+                String evictKey = null;
+                for (java.util.Map.Entry<String, Entry> candidate : ENTRIES.entrySet()) {
+                    if (candidate.getValue().state() == State.READY && !candidate.getKey().equals(file)) {
+                        evictKey = candidate.getKey();
+                        break;
+                    }
+                }
+                if (evictKey == null) break;
+                Entry evicted = ENTRIES.remove(evictKey);
+                if (evicted != null && evicted.dynamic() != null) {
+                    client.getTextureManager().release(evicted.texture());
+                    evicted.dynamic().close();
+                }
+            }
         }
     }
 

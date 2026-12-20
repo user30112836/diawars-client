@@ -83,6 +83,15 @@ public final class ImageDownloader {
     }
 
     private static RequestSender sender;
+    /** Assembly/base64/hash/decode/disk work runs here, not on the client thread. */
+    private static final java.util.concurrent.ExecutorService DECODE_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "diawars-image-decode");
+                t.setDaemon(true);
+                return t;
+            });
+    private static final Map<Integer, int[]> TEXTURE_SIZES = new HashMap<>();
+    private static final Set<Integer> SCAN_IDS = new HashSet<>();
     private static final Map<String, Session> SESSIONS = new HashMap<>();
     private static final Map<Integer, FullTexture> TEXTURES = new HashMap<>();
     private static final Map<Integer, Long> PENDING = new HashMap<>();
@@ -107,11 +116,9 @@ public final class ImageDownloader {
 
     /** Pixel dimensions of a cached full image, or null when not downloaded. */
     public static int[] textureSize(int mapId) {
-        FullTexture full = TEXTURES.get(mapId);
-        if (full == null || full.texture() == null) return null;
-        NativeImage image = full.texture().getPixels();
-        if (image == null) return null;
-        return new int[]{image.getWidth(), image.getHeight()};
+        // Sizes are cached at registration time: viewers ask per frame and
+        // must not allocate (or touch pixel buffers) to answer.
+        return TEXTURE_SIZES.get(mapId);
     }
 
     /** Periodic scan: inventory maps plus nearby item frames, every 40 ticks. */
@@ -124,8 +131,10 @@ public final class ImageDownloader {
         }
         long now = System.currentTimeMillis();
         PENDING.entrySet().removeIf(e -> now - e.getValue() > REQUEST_TIMEOUT_MILLIS);
+        SESSIONS.entrySet().removeIf(e -> now - e.getValue().updated() > REQUEST_TIMEOUT_MILLIS);
 
-        Set<Integer> ids = new HashSet<>();
+        SCAN_IDS.clear();
+        Set<Integer> ids = SCAN_IDS;
         for (ItemStack stack : minecraft.player.getInventory().getNonEquipmentItems()) {
             collectMapId(stack, ids);
         }
@@ -259,7 +268,11 @@ public final class ImageDownloader {
         String key = (mapId != null ? "map:" + mapId : "file:" + owner + "/" + file);
         Session session = SESSIONS.get(key);
         if (session == null || session.total() != total || !session.hash().equals(hash)) {
-            session = new Session(key, mapId, owner, file, hash, total, new HashMap<>(), 0L);
+            session = new Session(key, mapId, owner, file, hash, total, new HashMap<>(), System.currentTimeMillis());
+            SESSIONS.put(key, session);
+        } else {
+            // Refresh the activity stamp (records are immutable; parts map is shared).
+            session = new Session(key, mapId, owner, file, hash, total, session.parts(), System.currentTimeMillis());
             SESSIONS.put(key, session);
         }
         session.parts().put(part, data);
@@ -270,27 +283,45 @@ public final class ImageDownloader {
         if (mapId != null) {
             PENDING.remove(mapId);
         }
-        StringBuilder combined = new StringBuilder();
-        for (int i = 0; i < total; i++) {
-            String chunk = session.parts().get(i);
-            if (chunk == null) {
+        final java.util.Map<Integer, String> doneParts = new HashMap<>(session.parts());
+        final Integer doneMapId = mapId;
+        final String doneOwner = owner;
+        final String doneFile = file;
+        final String doneHash = hash;
+        final int doneTotal = total;
+        // Base64 join, hash, PNG decode and the disk write are the expensive
+        // part of a download: keep them off the client thread and hop back
+        // only to register the texture.
+        DECODE_EXECUTOR.execute(() -> {
+            StringBuilder combined = new StringBuilder();
+            for (int i = 0; i < doneTotal; i++) {
+                String chunk = doneParts.get(i);
+                if (chunk == null) {
+                    return;
+                }
+                combined.append(chunk);
+            }
+            byte[] bytes;
+            try {
+                bytes = java.util.Base64.getDecoder().decode(combined.toString());
+            } catch (IllegalArgumentException e) {
+                LOGGER.warn("Ignoring diawars image with invalid base64.", e);
                 return;
             }
-            combined.append(chunk);
-        }
-        byte[] bytes;
-        try {
-            bytes = java.util.Base64.getDecoder().decode(combined.toString());
-        } catch (IllegalArgumentException e) {
-            LOGGER.warn("Ignoring diawars image with invalid base64.", e);
-            return;
-        }
-        if (!sha256Hex(bytes).equalsIgnoreCase(hash)) {
-            LOGGER.warn("Ignoring diawars image with hash mismatch.");
-            return;
-        }
-        writeCache(minecraft, mapId, owner, file, hash, bytes);
-        registerTexture(minecraft, mapId, owner, file, bytes, hash);
+            if (!sha256Hex(bytes).equalsIgnoreCase(doneHash)) {
+                LOGGER.warn("Ignoring diawars image with hash mismatch.");
+                return;
+            }
+            NativeImage decoded;
+            try {
+                decoded = NativeImage.read(new ByteArrayInputStream(bytes));
+            } catch (Exception e) {
+                LOGGER.warn("Ignoring unreadable diawars image {}/{}.", doneOwner, doneFile, e);
+                return;
+            }
+            writeCache(minecraft, doneMapId, doneOwner, doneFile, doneHash, bytes);
+            minecraft.execute(() -> registerDecodedTexture(minecraft, doneMapId, doneOwner, doneFile, decoded, doneHash));
+        });
     }
 
     private static void registerTexture(Minecraft minecraft, Integer mapId, String owner, String file,
@@ -302,21 +333,35 @@ public final class ImageDownloader {
         if (old != null && old.hash().equalsIgnoreCase(hash)) {
             return;
         }
-        NativeImage image;
-        try {
-            image = NativeImage.read(new ByteArrayInputStream(png));
-        } catch (Exception e) {
-            LOGGER.warn("Ignoring unreadable diawars image {}/{}.", owner, file, e);
+        // Decode off the client thread (ensureMap reads the disk cache from
+        // the tick scanner); registration itself hops back to the client.
+        DECODE_EXECUTOR.execute(() -> {
+            NativeImage image;
+            try {
+                image = NativeImage.read(new ByteArrayInputStream(png));
+            } catch (Exception e) {
+                LOGGER.warn("Ignoring unreadable diawars image {}/{}.", owner, file, e);
+                return;
+            }
+            minecraft.execute(() -> registerDecodedTexture(minecraft, mapId, owner, file, image, hash));
+        });
+    }
+
+    /** Registers an already-decoded image (client thread). */
+    private static void registerDecodedTexture(Minecraft minecraft, Integer mapId, String owner, String file,
+                                               NativeImage image, String hash) {
+        if (mapId == null) {
+            image.close();
+            return;
+        }
+        FullTexture old = TEXTURES.get(mapId);
+        if (old != null && old.hash().equalsIgnoreCase(hash)) {
+            image.close();
             return;
         }
         if (image.getWidth() > MAX_TEXTURE_DIMENSION || image.getHeight() > MAX_TEXTURE_DIMENSION) {
-            int width = image.getWidth();
-            int height = image.getHeight();
             image.close();
-            LOGGER.warn("Ignoring oversized diawars image {}/{} ({}x{}).", owner, file, width, height);
-            if (mapId == null) {
-                return;
-            }
+            LOGGER.warn("Ignoring oversized diawars image {}/{}.", owner, file);
             NEGATIVE.put(mapId, System.currentTimeMillis());
             return;
         }
@@ -327,6 +372,7 @@ public final class ImageDownloader {
         // and close the NEW texture (same identifier) instead.
         minecraft.getTextureManager().register(id, texture);
         TEXTURES.put(mapId, new FullTexture(id, texture, hash));
+        TEXTURE_SIZES.put(mapId, new int[]{image.getWidth(), image.getHeight()});
     }
 
     /** Drops session state and frees textures (disk cache persists). */
@@ -344,6 +390,7 @@ public final class ImageDownloader {
             }
         }
         TEXTURES.clear();
+        TEXTURE_SIZES.clear();
     }
 
     /**
@@ -413,6 +460,7 @@ public final class ImageDownloader {
 
     private static void dropTexture(Minecraft minecraft, int mapId) {
         FullTexture old = TEXTURES.remove(mapId);
+        TEXTURE_SIZES.remove(mapId);
         if (old == null) {
             return;
         }
@@ -429,9 +477,9 @@ public final class ImageDownloader {
     // ------------------------------------------------------------------
 
     private static File cacheDir(Minecraft minecraft) {
-        File dir = new File(minecraft.gameDirectory, CACHE_FOLDER);
-        dir.mkdirs();
-        return dir;
+        // No mkdirs here: this runs on every cache lookup. writeCache
+        // creates the directory when actually writing.
+        return new File(minecraft.gameDirectory, CACHE_FOLDER);
     }
 
     private static File imageFile(Minecraft minecraft, String owner, String file) {

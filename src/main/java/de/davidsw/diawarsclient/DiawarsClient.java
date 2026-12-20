@@ -281,6 +281,7 @@ public class DiawarsClient implements ClientModInitializer {
 			AfkActivityTracker.reset();
 			MenuStartLocation.clear();
 			MenuPreviewCache.clear(client);
+			PlayerHeadCache.clear();
 			MenuViewerIcons.clear();
 			pendingMenuOpenJson = null;
 			// Nothing queued for the old server may fire on the next one.
