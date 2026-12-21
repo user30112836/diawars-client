@@ -105,30 +105,48 @@ public class MenuVaultSelectScreen extends MenuBaseScreen {
         int w = Math.min(360, this.width - margin * 2);
         int x = (this.width - w) / 2;
 
-        if (bool(data, "canClaim", false)) {
-            // No nearby vault to claim (none near, already claimed or wrong
-            // team): keep the "+" visible but disabled instead of offering a
-            // claim that can only fail server-side.
-            JsonObject nearby = data.has("nearby") && data.get("nearby").isJsonObject()
-                ? data.getAsJsonObject("nearby") : null;
-            boolean nearbyAvailable = nearby != null && bool(nearby, "available", false);
-            IconButton claimButton = VaultIcons.create(
-                    this.width - margin - CloseButton.SIZE,
-                    this.height - margin - CloseButton.SIZE,
-                    VaultIcons.ADD, "Vault beanspruchen",
-                    b -> {
-                        JsonObject o = new JsonObject();
-                        o.addProperty("menu", "vault");
-                        o.addProperty("action", "click");
-                        o.addProperty("button", "claim");
-                        MenuCache.action(o);
-                        openChild(new MenuVaultScreen(this, ""));
-                    });
-            claimButton.active = nearbyAvailable;
-            if (!nearbyAvailable) {
-                claimButton.setTooltip(Tooltip.create(Component.literal("Kein verfügbares Vault in der Nähe")));
+        // Bottom-right icon row (like the gallery upload corner): the vault
+        // list lives here whenever this selector is shown; the claim "+" sits
+        // to its right when claiming is possible.
+        {
+            int icon = CloseButton.SIZE;
+            boolean canClaim = bool(data, "canClaim", false);
+            int[] fit = UiFit.fit(new int[] { icon, icon }, 8, this.width - margin * 2, icon, 4);
+            int gap = fit[2];
+            int totalW = canClaim ? icon * 2 + gap : icon;
+            int ix = this.width - margin - totalW;
+            int iy = this.height - icon - margin;
+            this.addRenderableWidget(VaultIcons.create(ix, iy, VaultIcons.LIST, "Vault-Liste",
+                b -> {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("menu", "vault");
+                    o.addProperty("action", "click");
+                    o.addProperty("button", "list");
+                    MenuCache.action(o);
+                }));
+            if (canClaim) {
+                // No nearby vault to claim (none near, already claimed or wrong
+                // team): keep the "+" visible but disabled instead of offering a
+                // claim that can only fail server-side.
+                JsonObject nearby = data.has("nearby") && data.get("nearby").isJsonObject()
+                    ? data.getAsJsonObject("nearby") : null;
+                boolean nearbyAvailable = nearby != null && bool(nearby, "available", false);
+                IconButton claimButton = VaultIcons.create(ix + icon + gap, iy,
+                        VaultIcons.ADD, "Vault beanspruchen",
+                        b -> {
+                            JsonObject o = new JsonObject();
+                            o.addProperty("menu", "vault");
+                            o.addProperty("action", "click");
+                            o.addProperty("button", "claim");
+                            MenuCache.action(o);
+                            openChild(new MenuVaultScreen(this, ""));
+                        });
+                claimButton.active = nearbyAvailable;
+                if (!nearbyAvailable) {
+                    claimButton.setTooltip(Tooltip.create(Component.literal("Kein verfügbares Vault in der Nähe")));
+                }
+                this.addRenderableWidget(claimButton);
             }
-            this.addRenderableWidget(claimButton);
         }
 
         int btnW = PlayerRows.buttonWidth(w);

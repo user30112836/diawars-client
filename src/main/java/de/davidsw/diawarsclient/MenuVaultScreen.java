@@ -39,8 +39,8 @@ public class MenuVaultScreen extends MenuBaseScreen {
 
     /** How many member rows fit this GUI height (reported to the server, gallery-style). */
     private int fitMemberRows() {
-        // Members start below the tab row (~68px); list geometry like the gallery.
-        return Math.max(1, (this.height - 68 - 44
+        // Members start below the tab row (~74px); list geometry like the gallery.
+        return Math.max(1, (this.height - 74 - 44
                 + (PlayerRows.STRIDE - PlayerRows.HEIGHT)) / PlayerRows.STRIDE);
     }
 
@@ -120,8 +120,11 @@ public class MenuVaultScreen extends MenuBaseScreen {
 
         String selectedId = str(data, "vaultId", "");
         boolean hasSelected = !selectedId.isBlank();
+        // When this screen was opened from the selector, the vault-list
+        // button lives there instead of here.
+        boolean fromSelector = parent instanceof MenuVaultSelectScreen;
         boolean canManage = bool(data, "canManage", true);
-        int y = (hasSelected ? 68 : 36) - scrollOffset;
+        int y = (hasSelected ? 74 : 36) - scrollOffset;
 
         if (hasSelected) {
             String owner = str(data, "owner", "");
@@ -130,27 +133,29 @@ public class MenuVaultScreen extends MenuBaseScreen {
                 // Structured info rows (label left, value right) instead of prose lines.
                 infoRow("Name", str(data, "name", "?"), y, 0xFFFFFFFF);
                 y += 16;
-                infoRow("Rolle", canManage ? "Besitzer" : "Mitnutzer" + (owner.isBlank() ? "" : " von " + owner),
-                    y, 0xFFFFFFFF);
+                infoRow("Rolle", canManage ? "Besitzer" : "Mitnutzer", y, 0xFFFFFFFF);
                 y += 16;
-                String world = str(data, "world", "");
-                infoRow("Position", str(data, "location", "?") + (world.isBlank() ? "" : " (" + world + ")"),
-                    y, 0xFFFFFFFF);
+                if (!owner.isBlank()) {
+                    infoRow("Besitzer", owner, y, 0xFFFFFFFF);
+                    y += 16;
+                }
+                infoRow("Position", str(data, "location", "?"), y, 0xFFFFFFFF);
                 y += 16;
                 String team = str(data, "team", "");
                 if (!team.isBlank()) {
-                    infoRow("Team", team, y, 0xFFFFFFFF);
+                    // Color by teamKey; fall back to the default display names
+                    // so older servers (without teamKey) still color correctly.
+                    String teamKey = str(data, "teamKey", "");
+                    int teamColor = 0xFFFFFFFF;
+                    if (teamKey.equals("TEAM_A") || team.equals("Team A")) teamColor = 0xFF55FF55;
+                    else if (teamKey.equals("TEAM_B") || team.equals("Team B")) teamColor = 0xFF5555FF;
+                    infoRow("Team", team, y, teamColor);
                     y += 16;
                 }
                 infoRow("Diamanten", String.valueOf(num(data, "diamonds", 0)), y, 0xFF55FFFF);
                 y += 16;
                 infoRow("Nutzer", num(data, "membersTotal", 0) + " gesamt", y, 0xFFFFFFFF);
                 y += 16;
-                int invitedCount = array(data, "invited").size();
-                if (invitedCount > 0) {
-                    infoRow("Eingeladen zu", invitedCount + " Vault(s)", y, 0xFFFFFFFF);
-                    y += 16;
-                }
             }
 
             memberTotalPages = 1;
@@ -205,30 +210,48 @@ public class MenuVaultScreen extends MenuBaseScreen {
 
             int icon = CloseButton.SIZE;
             if (canManage) {
-                int[] icons = UiFit.fit(new int[] { icon, icon, icon, icon }, 8, this.width - margin * 2, icon, 4);
-                int totalW = icon * 4 + icons[4] * 3;
+                int iconCount = fromSelector ? 3 : 4;
+                int[] widths = new int[iconCount];
+                java.util.Arrays.fill(widths, icon);
+                int[] icons = UiFit.fit(widths, 8, this.width - margin * 2, icon, 4);
+                int iconGap = icons[icons.length - 1];
+                int totalW = icon * iconCount + iconGap * (iconCount - 1);
                 int ix = this.width - margin - totalW;
                 int iy = this.height - icon - margin;
-                this.addRenderableWidget(VaultIcons.create(ix, iy, VaultIcons.LIST, "Vault-Liste",
-                    p -> MenuCache.action(baseAction("list"))));
-                this.addRenderableWidget(VaultIcons.create(ix + icon + icons[4], iy, VaultIcons.EDIT, "Name ändern",
+                int slot = 0;
+                if (!fromSelector) {
+                    this.addRenderableWidget(VaultIcons.create(ix, iy, VaultIcons.LIST, "Vault-Liste",
+                        p -> MenuCache.action(baseAction("list"))));
+                    slot++;
+                }
+                this.addRenderableWidget(VaultIcons.create(ix + slot * (icon + iconGap), iy, VaultIcons.EDIT, "Name ändern",
                     p -> openChild(new MenuVaultRenameScreen(this, str(data, "customName", str(data, "name", ""))))));
-                this.addRenderableWidget(VaultIcons.create(ix + (icon + icons[4]) * 2, iy, VaultIcons.EXIT, "Vault verlassen",
+                slot++;
+                this.addRenderableWidget(VaultIcons.create(ix + slot * (icon + iconGap), iy, VaultIcons.EXIT, "Vault verlassen",
                     p -> openChild(new MenuVaultConfirmScreen(this, "Vault freigeben",
                         "Bist du dir sicher, dass du dieses Vault verlassen möchtest?\nAndere können dieses Vault dann beanspruchen.",
                         "Sicher", baseAction("unclaim")))));
-                this.addRenderableWidget(VaultIcons.create(ix + (icon + icons[4]) * 3, iy, VaultIcons.ADD, "Mitnutzer einladen",
+                slot++;
+                this.addRenderableWidget(VaultIcons.create(ix + slot * (icon + iconGap), iy, VaultIcons.ADD, "Mitnutzer einladen",
                     p -> openChild(new MenuVaultInviteScreen(this, strings(array(data, "inviteSuggestions"))))));
             } else {
-                int[] icons = UiFit.fit(new int[] { icon, icon }, 8, this.width - margin * 2, icon, 4);
-                int totalW = icon * 2 + icons[2];
+                int iconCount = fromSelector ? 1 : 2;
+                int[] widths = new int[iconCount];
+                java.util.Arrays.fill(widths, icon);
+                int[] icons = UiFit.fit(widths, 8, this.width - margin * 2, icon, 4);
+                int iconGap = icons[icons.length - 1];
+                int totalW = icon * iconCount + iconGap * Math.max(0, iconCount - 1);
                 int ix = this.width - margin - totalW;
                 int iy = this.height - icon - margin;
-                this.addRenderableWidget(VaultIcons.create(ix, iy, VaultIcons.LIST, "Vault-Liste",
-                    p -> MenuCache.action(baseAction("list"))));
+                int slot = 0;
+                if (!fromSelector) {
+                    this.addRenderableWidget(VaultIcons.create(ix, iy, VaultIcons.LIST, "Vault-Liste",
+                        p -> MenuCache.action(baseAction("list"))));
+                    slot++;
+                }
                 String leaveId = selectedId;
                 String leaveOwner = owner;
-                this.addRenderableWidget(VaultIcons.create(ix + icon + icons[2], iy, VaultIcons.EXIT, "Vault verlassen",
+                this.addRenderableWidget(VaultIcons.create(ix + slot * (icon + iconGap), iy, VaultIcons.EXIT, "Vault verlassen",
                     p -> {
                         JsonObject o = baseAction("leave");
                         o.addProperty("id", leaveId);
@@ -265,8 +288,10 @@ public class MenuVaultScreen extends MenuBaseScreen {
                 y += 26;
             }
             int icon = CloseButton.SIZE;
-            this.addRenderableWidget(VaultIcons.create(this.width - margin - icon, this.height - icon - margin,
-                VaultIcons.LIST, "Vault-Liste", p -> MenuCache.action(baseAction("list"))));
+            if (!fromSelector) {
+                this.addRenderableWidget(VaultIcons.create(this.width - margin - icon, this.height - icon - margin,
+                    VaultIcons.LIST, "Vault-Liste", p -> MenuCache.action(baseAction("list"))));
+            }
         }
 
         maxScroll = Math.max(0, (y + scrollOffset) - (this.height - 44));
