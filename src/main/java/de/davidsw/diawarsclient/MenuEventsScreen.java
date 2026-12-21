@@ -185,6 +185,12 @@ public class MenuEventsScreen extends MenuBaseScreen {
         String countdownTip = "W\u00e4hrend des Serverstart-Countdowns (noch "
                 + (countdownRemaining.isEmpty() ? "\u2026" : countdownRemaining)
                 + ") kannst du keine Event-Welt betreten oder erstellen";
+        boolean warBlocked = getBool(d, "warBlocked", false);
+        String warRemaining = getStr(d, "warRemaining", "");
+        String warTip = "W\u00e4hrend der Kriegszeit (noch "
+                + (warRemaining.isEmpty() ? "\u2026" : warRemaining)
+                + ") kannst du keine Event-Welt betreten oder erstellen \u2013 nur Hauptwelt und Lobby";
+        String blockedTip = warBlocked ? warTip : countdownTip;
 
         // ---- Tabs (only element at the top when not in a session) ----
         JsonObject counts = d.has("counts") && d.get("counts").isJsonObject() ? d.getAsJsonObject("counts") : null;
@@ -278,9 +284,9 @@ public class MenuEventsScreen extends MenuBaseScreen {
                 }
                 // Entering an existing world (join/resume) is countdown-blocked like
                 // creating a new one; Details (pure info) stays available.
-                if (countdownBlocked && ("active".equals(row.kind()) || "building".equals(row.kind()))) {
+                if ((countdownBlocked || warBlocked) && ("active".equals(row.kind()) || "building".equals(row.kind()))) {
                     b.active = false;
-                    b.setTooltip(Tooltip.create(Component.literal(countdownTip)));
+                    b.setTooltip(Tooltip.create(Component.literal(blockedTip)));
                 }
                 this.addRenderableWidget(b);
             }
@@ -296,9 +302,9 @@ public class MenuEventsScreen extends MenuBaseScreen {
         int icon = CloseButton.SIZE;
         IconButton createButton = VaultIcons.create(this.width - margin - icon, this.height - icon - margin,
                 VaultIcons.ADD, "Neues Event erstellen", p -> sendAction("create", null));
-        if (countdownBlocked) {
+        if (countdownBlocked || warBlocked) {
             createButton.active = false;
-            createButton.setTooltip(Tooltip.create(Component.literal(countdownTip)));
+            createButton.setTooltip(Tooltip.create(Component.literal(blockedTip)));
         }
         this.addRenderableWidget(createButton);
     }

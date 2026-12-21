@@ -87,6 +87,11 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     private boolean countdownActive;
     private long countdownTargetEpochSeconds;
     private long countdownServerOffsetMillis;
+    // War mode from the "main" section (same offset scheme as the countdown).
+    private boolean warActive;
+    private long warTargetEpochSeconds;
+    private long warServerOffsetMillis;
+    private String warDisplayName = "Kriegszeit";
 
     public MenuTabbedMainScreen(Screen parent) {
         super("Diawars", parent);
@@ -221,6 +226,15 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         long serverNow = getLong(data, "countdownServerNowEpochSeconds", 0);
         this.countdownServerOffsetMillis = serverNow > 0
                 ? serverNow * 1000L - System.currentTimeMillis() : 0L;
+        this.warActive = data != null && data.has("warActive")
+                && data.get("warActive").isJsonPrimitive()
+                && data.get("warActive").getAsBoolean();
+        this.warTargetEpochSeconds = getLong(data, "warTargetEpochSeconds", 0);
+        long warServerNow = getLong(data, "warServerNowEpochSeconds", 0);
+        this.warServerOffsetMillis = warServerNow > 0
+                ? warServerNow * 1000L - System.currentTimeMillis() : 0L;
+        String warName = getStr(data, "warDisplayName", "");
+        if (!warName.isEmpty()) this.warDisplayName = warName;
         addTabRow();
 
         if (data.has("error") && data.get("error").isJsonPrimitive()) {
@@ -248,7 +262,7 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         int buttonWidth = Math.max(1, Math.min(220, this.width - margin * 2));
         int x = (this.width - buttonWidth) / 2;
 
-        int top = this.margin + 24 + TAB_HEIGHT + 4 + (this.countdownActive ? 12 : 0);
+        int top = this.margin + 24 + TAB_HEIGHT + 4 + ((this.countdownActive || this.warActive) ? 12 : 0);
         int bottom = this.height - 38;
         int viewH = Math.max(20, bottom - top);
         int contentH = total * BUTTON_HEIGHT + Math.max(0, total - 1) * GAP;
@@ -345,6 +359,7 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(extractor, mouseX, mouseY, partialTick);
         renderCountdownHeader(extractor);
+        renderWarHeader(extractor);
         renderLoadingOrError(extractor);
     }
 
@@ -359,6 +374,19 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         String text = "Serverstart in " + formatRemaining(remainingSeconds);
         extractor.centeredText(this.font, Component.literal(cut(text, this.width - 40)),
                 this.width / 2, this.margin + 24 + TAB_HEIGHT + 3, 0xFFFFAA00);
+    }
+
+    /** Permanent war line under the tabs while a war runs (the BossBar shows the balances in-world). */
+    private void renderWarHeader(GuiGraphicsExtractor extractor) {
+        if (!this.warActive || this.warTargetEpochSeconds <= 0) {
+            return;
+        }
+        long remainingMillis = this.warTargetEpochSeconds * 1000L
+                - (System.currentTimeMillis() + this.warServerOffsetMillis);
+        long remainingSeconds = Math.max(0, (remainingMillis + 999) / 1000);
+        String text = this.warDisplayName + " endet in " + formatRemaining(remainingSeconds);
+        extractor.centeredText(this.font, Component.literal(cut(text, this.width - 40)),
+                this.width / 2, this.margin + 24 + TAB_HEIGHT + 3, 0xFFFF5555);
     }
 
     /** Same compact format the server uses: {@code 9:41}, {@code 1:05:03}, {@code 2d 3:04:05}. */
