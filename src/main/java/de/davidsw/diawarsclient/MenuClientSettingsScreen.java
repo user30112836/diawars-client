@@ -21,9 +21,10 @@ import org.lwjgl.glfw.GLFW;
  * control settings), and "Tasten für Trigger/Toggles" (optional,
  * unbound-by-default shortcuts for the main menu's Trigger/Toggles
  * options, {@link ToggleKeyBindings} — likewise the same bindings as in
- * the vanilla control settings). A guarded reset at the bottom restores
- * all of these to their defaults. Persisted via {@link MenuPreferences} /
- * vanilla {@code options.txt} respectively.
+ * the vanilla control settings). A reset at the bottom — behind the
+ * standard {@link MenuVaultConfirmScreen} confirmation, like everywhere
+ * else — restores all of these to their defaults. Persisted via
+ * {@link MenuPreferences} / vanilla {@code options.txt} respectively.
  *
  * <p>Layout like {@link MenuEventConfigScreen}/{@link MenuScoreboardScreen}:
  * aqua group headers, grey notes, tooltips, a content column derived
@@ -37,7 +38,6 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
     private static final int HEADER_STRIDE = 13;
     private static final int NOTE_STRIDE = 12;
     private static final int SECTION_GAP = 4;
-    private static final int RESET_ARM_TICKS = 100;
     /** Ignore capture events right after arming (the arming click/release). */
     private static final long CAPTURE_GUARD_MILLIS = 250;
     /** Content height of the previous render; clamped against before layout. */
@@ -47,8 +47,6 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
     /** Toggle option id whose key is being captured, or null. */
     private String listeningToggleId;
     private long listeningSince;
-    private boolean resetArmed;
-    private int resetArmTicks;
     private int scrollOffset = 0;
     private int maxScroll = 0;
     private int contentHeight = INITIAL_CONTENT_HEIGHT;
@@ -60,14 +58,6 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
     @Override
     protected void init() {
         render();
-    }
-
-    @Override
-    public void tick() {
-        if (resetArmed && --resetArmTicks <= 0) {
-            resetArmed = false;
-            render();
-        }
     }
 
     @Override
@@ -118,8 +108,8 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
         cy = addToggleKeyRows(x, cy, w, top, bottom);
         cy = addNote(x, cy, w, top, bottom, "Alle optional – ohne Belegung lösen sie nichts aus.");
 
-        // --- Reset all of the above (guarded two-click, like the
-        //     Sidebar/Border resets; no header, those have none either) ---
+        // --- Reset all of the above (standard confirmation dialog;
+        //     no header, like the other resets) ---
         cy += 6;
         cy = addResetAllButton(x, cy, w, top, bottom);
 
@@ -190,7 +180,6 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                             if (!isListening()) {
                                 listening = true;
                                 listeningSince = System.currentTimeMillis();
-                                resetArmed = false;
                                 render();
                             }
                         })
@@ -285,7 +274,6 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                                 if (!isListening()) {
                                     listeningToggleId = def.id();
                                     listeningSince = System.currentTimeMillis();
-                                    resetArmed = false;
                                     render();
                                 }
                             })
@@ -320,29 +308,20 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
     private int addResetAllButton(int x, int cy, int w, int top, int bottom) {
         int drawY = top + cy - scrollOffset;
         if (visible(drawY, ROW_HEIGHT, top, bottom)) {
-            String text = resetArmed ? "Wirklich zurücksetzen?" : "Alle Einstellungen auf Standard zurücksetzen";
-            MutableComponent label = Component.literal(cut(text, Math.max(0, w - 10)));
-            if (resetArmed) {
-                label.withStyle(ChatFormatting.RED);
-            }
-            Button reset = Button.builder(label, press -> {
-                            if (!resetArmed) {
-                                resetArmed = true;
-                                resetArmTicks = RESET_ARM_TICKS;
-                                render();
-                            } else {
-                                resetArmed = false;
-                                listening = false;
-                                listeningToggleId = null;
-                                MenuPreferences.setStartMode(MenuPreferences.StartMode.UEBERSICHT);
-                                MenuKeyBinding.resetToDefault();
-                                ToggleKeyBindings.unbindAll();
-                                render();
-                            }
-                        })
+            MutableComponent label = Component.literal(cut(
+                    "Alle Einstellungen auf Standard zurücksetzen", Math.max(0, w - 10)));
+            Button reset = Button.builder(label, press -> openChild(new MenuVaultConfirmScreen(this,
+                            "Einstellungen zurücksetzen",
+                            "Alle Menü-Einstellungen wirklich auf Standard zurücksetzen?\n"
+                                    + "\n"
+                                    + "Beim Öffnen: Übersicht · Menü-Taste: Standard\n"
+                                    + "Trigger/Toggles-Tasten: keine Belegung\n"
+                                    + "Server-Einstellungen (Border, Sidebar, …) bleiben unberührt.",
+                            "Zurücksetzen",
+                            this::resetAllToDefaults)))
                     .bounds(x, drawY, w, ROW_HEIGHT)
                     .build();
-            reset.active = !isListening() && (resetArmed || !isAllDefault());
+            reset.active = !isListening() && !isAllDefault();
             reset.setTooltip(Tooltip.create(Component.literal(
                     "Beim Öffnen: Übersicht · Menü-Taste: Standard\n"
                             + "Trigger/Toggles-Tasten: keine Belegung\n"
@@ -350,6 +329,16 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
             this.addRenderableWidget(reset);
         }
         return cy + ROW_STRIDE;
+    }
+
+    /** Confirmation callback of the reset button: restore every default and re-render. */
+    private void resetAllToDefaults() {
+        listening = false;
+        listeningToggleId = null;
+        MenuPreferences.setStartMode(MenuPreferences.StartMode.UEBERSICHT);
+        MenuKeyBinding.resetToDefault();
+        ToggleKeyBindings.unbindAll();
+        render();
     }
 
     /** Whether all settings are already at their defaults. */

@@ -10,11 +10,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Confirmation dialog for vault actions that lose access (release, removal). */
+/**
+ * The standard confirmation dialog: yellow message lines, one confirm
+ * button and the back arrow to the parent. A confirmation either sends a
+ * server menu action (vault/event actions) or runs a local callback
+ * (client-only resets).
+ */
 public class MenuVaultConfirmScreen extends MenuBaseScreen {
     private final String message;
     private final String confirmLabel;
     private final JsonObject action;
+    private final Runnable onConfirm;
     private final List<String> lines = new ArrayList<>();
 
     public MenuVaultConfirmScreen(Screen parent, String title, String message, String confirmLabel, JsonObject action) {
@@ -22,6 +28,16 @@ public class MenuVaultConfirmScreen extends MenuBaseScreen {
         this.message = message;
         this.confirmLabel = confirmLabel;
         this.action = action;
+        this.onConfirm = null;
+    }
+
+    /** Confirmation for a purely client-side action (runs locally, no server action). */
+    public MenuVaultConfirmScreen(Screen parent, String title, String message, String confirmLabel, Runnable onConfirm) {
+        super(title, parent);
+        this.message = message;
+        this.confirmLabel = confirmLabel;
+        this.action = null;
+        this.onConfirm = onConfirm;
     }
 
     @Override
@@ -37,7 +53,12 @@ public class MenuVaultConfirmScreen extends MenuBaseScreen {
         int bx = x + (w - fit[0]) / 2;
         this.addRenderableWidget(Button.builder(Component.literal(cut(confirmLabel, fit[0] - 10)),
             p -> {
-                MenuCache.action(action);
+                if (action != null) {
+                    MenuCache.action(action);
+                }
+                if (onConfirm != null) {
+                    onConfirm.run();
+                }
                 this.onClose();
             }).bounds(bx, y, fit[0], 20).build());
         addBackButton(y);
