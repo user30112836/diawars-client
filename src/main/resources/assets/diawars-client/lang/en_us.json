@@ -1,4 +1,9 @@
 {
   "key.category.diawars-client.menu": "Diawars",
-  "key.diawars-client.open_menu": "Open Diawars Menu"
+  "key.diawars-client.open_menu": "Open Diawars Menu",
+  "key.diawars-client.toggle_lobby": "Diawars: Enter/Leave Lobby",
+  "key.diawars-client.toggle_pvp": "Diawars: Toggle PvP",
+  "key.diawars-client.toggle_selfkill": "Diawars: Self-kill",
+  "key.diawars-client.toggle_nightvision": "Diawars: Toggle Night Vision",
+  "key.diawars-client.toggle_inventory": "Diawars: Open Inventory"
 }

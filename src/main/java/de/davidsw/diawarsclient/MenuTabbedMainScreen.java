@@ -281,7 +281,8 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
             String label = labelFor(id, getStr(b, "label", id));
             boolean enabled = !b.has("enabled") || !b.get("enabled").isJsonPrimitive() || b.get("enabled").getAsBoolean();
             boolean glow = b.has("glow") && b.get("glow").isJsonPrimitive() && b.get("glow").getAsBoolean();
-            String text = (glow ? "✦ " : "") + label;
+            // Bound toggle shortcuts (Trigger/Toggles tab) show their key.
+            String text = (glow ? "✦ " : "") + label + ToggleKeyBindings.keyHintFor(id);
 
             int drawY = y;
             y += BUTTON_HEIGHT + GAP;

@@ -24,6 +24,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class MenuKeyBinding {
     private static volatile KeyMapping mapping;
+    private static volatile KeyMapping.Category category;
 
     private MenuKeyBinding() {
     }
@@ -37,7 +38,7 @@ public final class MenuKeyBinding {
         if (mapping != null) {
             return mapping;
         }
-        KeyMapping.Category category = KeyMapping.Category.register(
+        category = KeyMapping.Category.register(
                 Identifier.fromNamespaceAndPath(namespace, "menu"));
         mapping = new KeyMapping(
                 "key." + namespace + ".open_menu",
@@ -49,6 +50,14 @@ public final class MenuKeyBinding {
 
     public static KeyMapping mapping() {
         return mapping;
+    }
+
+    /**
+     * The Diawars keybind category, for {@link ToggleKeyBindings} to register
+     * its mappings under the same category (registering it twice throws).
+     */
+    public static KeyMapping.Category category() {
+        return category;
     }
 
     public static boolean isUnbound() {

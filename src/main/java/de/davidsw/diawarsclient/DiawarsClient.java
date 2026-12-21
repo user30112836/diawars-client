@@ -71,6 +71,10 @@ public class DiawarsClient implements ClientModInitializer {
 		// Minecraft control settings and persists in options.txt. Must be
 		// registered before Options is created (KeyMappingHelper throws after).
 		KeyMappingHelper.registerKeyMapping(MenuKeyBinding.create(MOD_ID));
+		// Trigger/Toggles shortcuts: same category, unbound by default.
+		for (net.minecraft.client.KeyMapping toggleKey : ToggleKeyBindings.create(MOD_ID, MenuKeyBinding.category())) {
+			KeyMappingHelper.registerKeyMapping(toggleKey);
+		}
 		PayloadTypeRegistry.serverboundPlay().register(ClientInfoPayload.TYPE, ClientInfoPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(AfkActivityPayload.TYPE, AfkActivityPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(HandshakePayload.TYPE, HandshakePayload.CODEC);
@@ -303,6 +307,7 @@ public class DiawarsClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			ServerHandshake.tick(client);
 			MenuKeyBinding.tick(client);
+			ToggleKeyBindings.tick(client);
 			AfkActivityTracker.tick(client);
 			if (pendingOpenUploadScreen) {
 				pendingOpenUploadScreen = false;

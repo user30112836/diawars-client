@@ -13,13 +13,16 @@ import net.minecraft.network.chat.MutableComponent;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Client-side submenu for configuring the menu itself, in two groups:
+ * Client-side submenu for configuring the menu itself, in three groups:
  * "Beim Öffnen" (what a fresh menu open shows — all start modes visible
  * as a compact grid, the selected one disabled and described underneath;
- * {@link MenuPreferences}), and "Menü-Taste" (the key that opens the
+ * {@link MenuPreferences}), "Menü-Taste" (the key that opens the
  * menu, {@link MenuKeyBinding} — the same binding as in the vanilla
- * control settings). A guarded reset at the bottom restores both
- * settings to their defaults. Persisted via {@link MenuPreferences} /
+ * control settings), and "Tasten für Trigger/Toggles" (optional,
+ * unbound-by-default shortcuts for the main menu's Trigger/Toggles
+ * options, {@link ToggleKeyBindings} — likewise the same bindings as in
+ * the vanilla control settings). A guarded reset at the bottom restores
+ * all of these to their defaults. Persisted via {@link MenuPreferences} /
  * vanilla {@code options.txt} respectively.
  *
  * <p>Layout like {@link MenuEventConfigScreen}/{@link MenuScoreboardScreen}:
@@ -41,6 +44,8 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
     private static final int INITIAL_CONTENT_HEIGHT = 180;
 
     private boolean listening;
+    /** Toggle option id whose key is being captured, or null. */
+    private String listeningToggleId;
     private long listeningSince;
     private boolean resetArmed;
     private int resetArmTicks;
@@ -106,6 +111,12 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
         cy = addHeader(x, cy, w, top, bottom, "Menü-Taste");
         cy = addKeyButton(x, cy, w, top, bottom);
         cy = addKeyActionRow(x, cy, w, top, bottom);
+
+        // --- Tasten für Trigger/Toggles: one capture row per option ---
+        cy += SECTION_GAP;
+        cy = addHeader(x, cy, w, top, bottom, "Tasten für Trigger/Toggles");
+        cy = addToggleKeyRows(x, cy, w, top, bottom);
+        cy = addNote(x, cy, w, top, bottom, "Alle optional – ohne Belegung lösen sie nichts aus.");
 
         // --- Reset all of the above (guarded two-click, like the
         //     Sidebar/Border resets; no header, those have none either) ---
@@ -176,7 +187,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                 tooltip = keyCaptureTooltip();
             }
             Button btn = Button.builder(label, press -> {
-                            if (!listening) {
+                            if (!isListening()) {
                                 listening = true;
                                 listeningSince = System.currentTimeMillis();
                                 resetArmed = false;
@@ -210,7 +221,7 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                             })
                     .bounds(x, drawY, btnW, ROW_HEIGHT)
                     .build();
-            unbind.active = !listening && !MenuKeyBinding.isUnbound();
+            unbind.active = !isListening() && !MenuKeyBinding.isUnbound();
             unbind.setTooltip(Tooltip.create(Component.literal(
                     "Entfernt die Belegung (die Menü-Taste öffnet dann nichts mehr).\n"
                             + "Mit Standard jederzeit wiederherstellbar.")));
@@ -226,12 +237,84 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                     .build();
             // Enabled whenever the binding is not already the default —
             // including when unbound, so it can be restored in one click.
-            standard.active = !listening && !MenuKeyBinding.isDefault();
+            standard.active = !isListening() && !MenuKeyBinding.isDefault();
             standard.setTooltip(Tooltip.create(Component.literal(
                     "Stellt die Standardtaste wieder her (" + MenuKeyBinding.defaultDisplayName() + ")")));
             this.addRenderableWidget(standard);
         }
         return cy + ROW_STRIDE;
+    }
+
+    /** Whether any key capture (menu key or a toggle shortcut) is armed. */
+    private boolean isListening() {
+        return listening || listeningToggleId != null;
+    }
+
+    /**
+     * One row per Trigger/Toggles option: label, key capture button and an
+     * Entbinden button. The default is unbound, so there is no "Standard"
+     * button here — Entbinden restores the default.
+     */
+    private int addToggleKeyRows(int x, int cy, int w, int top, int bottom) {
+        int gap = 4;
+        int unbindW = Math.min(64, Math.max(40, w / 5));
+        int labelW = Math.min(96, Math.max(48, w / 3));
+        int keyW = Math.max(40, w - labelW - unbindW - gap * 2);
+        for (ToggleKeyBindings.Def def : ToggleKeyBindings.DEFS) {
+            int drawY = top + cy - scrollOffset;
+            if (visible(drawY, ROW_HEIGHT, top, bottom)) {
+                this.addRenderableWidget(new StringWidget(x, drawY + 6, labelW, 10,
+                        Component.literal(cut(def.label(), labelW)), this.font));
+
+                boolean capturing = def.id().equals(listeningToggleId);
+                MutableComponent keyLabel;
+                String keyTooltip;
+                if (capturing) {
+                    keyLabel = Component.literal(cut("Bitte Taste drücken …", Math.max(0, keyW - 10)))
+                            .withStyle(ChatFormatting.YELLOW);
+                    keyTooltip = "ESC = Abbrechen (die aktuelle Belegung bleibt)";
+                } else if (ToggleKeyBindings.isUnbound(def.id())) {
+                    keyLabel = Component.literal(cut("Nicht gebunden", Math.max(0, keyW - 10)))
+                            .withStyle(ChatFormatting.RED);
+                    keyTooltip = toggleKeyTooltip();
+                } else {
+                    keyLabel = Component.literal(cut(ToggleKeyBindings.displayNameFor(def.id()), Math.max(0, keyW - 10)));
+                    keyTooltip = toggleKeyTooltip();
+                }
+                Button keyButton = Button.builder(keyLabel, press -> {
+                                if (!isListening()) {
+                                    listeningToggleId = def.id();
+                                    listeningSince = System.currentTimeMillis();
+                                    resetArmed = false;
+                                    render();
+                                }
+                            })
+                        .bounds(x + labelW + gap, drawY, keyW, ROW_HEIGHT)
+                        .build();
+                keyButton.setTooltip(Tooltip.create(Component.literal(keyTooltip)));
+                this.addRenderableWidget(keyButton);
+
+                Button unbind = Button.builder(
+                                Component.literal(cut("Entbinden", Math.max(0, unbindW - 10))),
+                                press -> {
+                                    ToggleKeyBindings.setKey(def.id(), InputConstants.UNKNOWN);
+                                    render();
+                                })
+                        .bounds(x + labelW + gap + keyW + gap, drawY, unbindW, ROW_HEIGHT)
+                        .build();
+                unbind.active = !isListening() && !ToggleKeyBindings.isUnbound(def.id());
+                unbind.setTooltip(Tooltip.create(Component.literal(
+                        "Entfernt die Belegung (die Taste löst dann nichts mehr aus).")));
+                this.addRenderableWidget(unbind);
+            }
+            cy += ROW_STRIDE;
+        }
+        return cy;
+    }
+
+    private static String toggleKeyTooltip() {
+        return "Klicken, dann eine Taste oder Maustaste drücken.\n"
+                + "Auch in den Minecraft-Steuerungseinstellungen änderbar.";
     }
 
     private int addResetAllButton(int x, int cy, int w, int top, int bottom) {
@@ -250,26 +333,30 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
                             } else {
                                 resetArmed = false;
                                 listening = false;
+                                listeningToggleId = null;
                                 MenuPreferences.setStartMode(MenuPreferences.StartMode.UEBERSICHT);
                                 MenuKeyBinding.resetToDefault();
+                                ToggleKeyBindings.unbindAll();
                                 render();
                             }
                         })
                     .bounds(x, drawY, w, ROW_HEIGHT)
                     .build();
-            reset.active = !listening && (resetArmed || !isAllDefault());
+            reset.active = !isListening() && (resetArmed || !isAllDefault());
             reset.setTooltip(Tooltip.create(Component.literal(
-                    "Beim Öffnen: Übersicht · Taste: Standard\n"
+                    "Beim Öffnen: Übersicht · Menü-Taste: Standard\n"
+                            + "Trigger/Toggles-Tasten: keine Belegung\n"
                             + "Server-Einstellungen (Border, Sidebar, …) bleiben unberührt.")));
             this.addRenderableWidget(reset);
         }
         return cy + ROW_STRIDE;
     }
 
-    /** Whether both settings are already at their defaults. */
+    /** Whether all settings are already at their defaults. */
     private boolean isAllDefault() {
         return MenuPreferences.startMode() == MenuPreferences.StartMode.UEBERSICHT
-                && MenuKeyBinding.isDefault();
+                && MenuKeyBinding.isDefault()
+                && ToggleKeyBindings.allUnbound();
     }
 
     private int addHeader(int x, int cy, int w, int top, int bottom, String text) {
@@ -297,6 +384,19 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (listeningToggleId != null) {
+            if (System.currentTimeMillis() - listeningSince < CAPTURE_GUARD_MILLIS) {
+                return true;
+            }
+            String id = listeningToggleId;
+            listeningToggleId = null;
+            // ESC cancels the capture and keeps the current binding.
+            if (event.key() != GLFW.GLFW_KEY_ESCAPE) {
+                ToggleKeyBindings.setKey(id, InputConstants.getKey(event));
+            }
+            render();
+            return true;
+        }
         if (listening) {
             if (System.currentTimeMillis() - listeningSince < CAPTURE_GUARD_MILLIS) {
                 return true;
@@ -315,6 +415,16 @@ public class MenuClientSettingsScreen extends MenuBaseScreen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (listeningToggleId != null) {
+            if (System.currentTimeMillis() - listeningSince < CAPTURE_GUARD_MILLIS) {
+                return true;
+            }
+            String id = listeningToggleId;
+            listeningToggleId = null;
+            ToggleKeyBindings.setKey(id, InputConstants.Type.MOUSE.getOrCreate(event.button()));
+            render();
+            return true;
+        }
         if (listening) {
             if (System.currentTimeMillis() - listeningSince < CAPTURE_GUARD_MILLIS) {
                 return true;
