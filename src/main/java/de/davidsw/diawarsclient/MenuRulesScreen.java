@@ -110,7 +110,11 @@ public class MenuRulesScreen extends MenuBaseScreen {
             JsonObject entry = el.getAsJsonObject();
             String kind = str(entry, "kind", "text");
             String text = str(entry, "text", "");
+            // Display form "§ 1.1": Minecraft's text rendering legacy-parses
+            // "§1" as a color code (eating the glyph, recoloring per number),
+            // while "§ 1" renders literally. The wire label stays "§1.1".
             String label = str(entry, "label", "");
+            if (label.startsWith("§")) label = "§ " + label.substring(1);
             switch (kind) {
                 case "heading" -> {
                     String heading = label.isEmpty() ? text : label + " " + text;
