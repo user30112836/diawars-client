@@ -12,10 +12,12 @@ import java.util.List;
 
 /**
  * Serverregeln (server rules): the admin-configured rule texts from the
- * plugin's {@code rules.yml}, sent as the {@code rules} menu section.
- * Entries arrive pre-classified ({@code heading} / {@code blank} /
- * {@code rule} with the derived rule number); long rule texts are wrapped
- * to the centred column here. Scrolling works like the other menu screens.
+ * plugin's {@code rules.yml}, sent as the {@code rules} menu section in
+ * legal paragraph style — sections ({@code heading}, label "§1") over
+ * paragraphs ({@code rule}, label "§1.1"). Older servers without labels
+ * fall back to the flat number ("1."). Long texts are wrapped to the
+ * centred column with a hanging indent under the label. Scrolling works
+ * like the other menu screens.
  */
 public class MenuRulesScreen extends MenuBaseScreen {
     private static final String SECTION = "rules";
@@ -89,17 +91,19 @@ public class MenuRulesScreen extends MenuBaseScreen {
                 JsonObject entry = el.getAsJsonObject();
                 String kind = str(entry, "kind", "rule");
                 String text = str(entry, "text", "");
+                String label = str(entry, "label", "");
                 switch (kind) {
                     case "blank" -> lines.add(new Line("", RULE_COLOR, 0));
                     case "heading" -> {
                         if (!lines.isEmpty()) lines.add(new Line("", RULE_COLOR, 0));
-                        List<String> parts = wrap(text, colW);
+                        String heading = label.isEmpty() ? text : label + " " + text;
+                        List<String> parts = wrap(heading, colW);
                         for (int i = 0; i < parts.size(); i++) {
                             lines.add(new Line(parts.get(i), HEADING_COLOR, i == 0 ? HEADING_GAP : 0));
                         }
                     }
                     default -> {
-                        String prefix = num(entry, "number", 0) + ". ";
+                        String prefix = label.isEmpty() ? num(entry, "number", 0) + ". " : label + " ";
                         String indent = " ".repeat(prefix.length());
                         List<String> parts = wrap(text, colW - this.font.width(indent));
                         for (int i = 0; i < parts.size(); i++) {
