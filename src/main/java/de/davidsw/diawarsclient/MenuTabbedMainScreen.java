@@ -39,7 +39,7 @@ public class MenuTabbedMainScreen extends MenuBaseScreen {
         UEBERSICHT("Übersicht", Set.of("images", "vault", "events", "leaderboard")),
         TRIGGER_TOGGLES("Trigger/Toggles", Set.of("lobby", "pvp", "selfkill", "nightvision", "inventory")),
         EINSTELLUNGEN("Einstellungen", Set.of("border", "scoreboard")),
-        WEITERES("Weiteres", Set.of("report", "bug", "playtime", "mods"));
+        WEITERES("Weiteres", Set.of("report", "bug", "playtime", "mods", "rules"));
 
         final String label;
         final Set<String> buttonIds;

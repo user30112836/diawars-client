@@ -141,6 +141,7 @@ public final class MenuScreens {
             case "event_config" -> new MenuEventConfigScreen(parent);
             case "image" -> new MenuImageScreen(parent);
             case "leaderboard" -> new MenuLeaderboardScreen(parent);
+            case "rules" -> new MenuRulesScreen(parent);
             default -> new MenuTabbedMainScreen(parent);
         };
     }
@@ -172,6 +173,7 @@ public final class MenuScreens {
             case "event_config" -> new MenuEventConfigScreen(parent);
             case "image" -> new MenuImageScreen(parent);
             case "leaderboard" -> new MenuLeaderboardScreen(parent);
+            case "rules" -> new MenuRulesScreen(parent);
             case "main" -> new MenuTabbedMainScreen(parent);
             default -> new MenuSimpleScreen(screen, filter == null ? "" : filter, screen, parent);
         };
